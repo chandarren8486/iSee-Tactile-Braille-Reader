@@ -115,7 +115,7 @@ try {
   await page.evaluate(()=>{clearInterval(window.shakeTimer);window.printLines([]);});
   await page.waitForFunction(()=>document.getElementById('live-stage').textContent==='Tracking paused');
   assert.equal(await page.locator('#live-bar').evaluate(bar=>bar.value),100);
-  assert.equal(await page.isEnabled('#live-read'),false);
+  assert.equal(await page.isEnabled('#live-read'),true);
   await page.evaluate(()=>window.printLines(['Garden Cafe','Green tea','Fresh bread']));
   await page.waitForFunction(()=>!document.getElementById('live-read').disabled);
   assert.deepEqual(await getLines(),first);

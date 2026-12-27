@@ -84,6 +84,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     el('stage').textContent=title;
     el('detail').textContent=detail;
     bar.setAttribute('aria-valuetext',percent+'%. '+title+'. '+detail);
+    preview.querySelector('strong').textContent=percent>=90 && !ready?'Available to read · checking continues':'Checking this view';
     preview.hidden=ready || !percent;
     if (preview.hidden) preview.querySelector('p').textContent='';
   }
@@ -96,6 +97,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     session.misses=0;
     session.rechecks=0;
     session.verified=false;
+    session.draft=[];
     showProgress();
   }
 
@@ -106,8 +108,10 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     toggle.querySelector('span').textContent = active ? 'Stop camera' : 'Start camera';
     capture.disabled=!video.srcObject || video.readyState<2;
     clear.disabled = !lines.length && preview.hidden;
-    copy.disabled = read.disabled = !lines.length;
-    if(active && !active.verified) read.disabled=true;
+    copy.disabled = !lines.length;
+    read.disabled=active
+      ? !(active.verified && lines.length || active.track.progress.percent>=90 && active.draft.length)
+      : !lines.length;
     el('empty').hidden = !!lines.length || !preview.hidden;
     const saved=lines.reduce((n,line)=>n+line.split(/\s+/).length,0);
     el('count').textContent=saved+(saved===1?' word saved':' words saved');
@@ -175,6 +179,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
       return;
     }
     session.verified=check.verified;
+    session.draft=check.verified?check.lines:frame;
     if(check.retained){
       session.needCheck=false;
       session.retryAfter=3500;
@@ -207,8 +212,9 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     } else {
       const message=check.remaining?check.matched+' of '+count+' checked · '+check.remaining+' still unclear.':'Words checked. Confirming line order.';
       const tip=session.rechecks>=3?' Move closer or use Capture page for a sharper scan.':' Keep the text in view.';
-      showProgress(check.percent,'Checking remaining text',message+tip);
-      report(message+tip);
+      const available=check.percent>=90?' You can read now; some words are not fully checked.':'';
+      showProgress(check.percent,'Checking remaining text',message+available+tip);
+      report(message+available+tip);
     }
   }
 
@@ -376,6 +382,8 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     }
   });
   read.addEventListener('click',async()=>{
+    if(read.disabled) return;
+    if(active && !active.verified && active.track.progress.percent>=90 && active.draft.length) append(active.draft);
     stop('Preparing Braille…');
     const current = revision;
     try {
