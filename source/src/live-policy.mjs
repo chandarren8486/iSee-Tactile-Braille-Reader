@@ -20,9 +20,9 @@ export function liveCandidates(result) {
   });
 }
 
-export function confirmLive(candidates,history,{moving=false}={}) {
+export function confirmLive(candidates,history) {
   const previous=new Set(history.flat().map(liveKey));
-  const accepted=candidates.filter(line=>!moving && (line.clear || previous.has(liveKey(line.text))));
+  const accepted=candidates.filter(line=>line.clear || previous.has(liveKey(line.text)));
   // Order the accepted subset independently: a changing toolbar/clock cannot
   // block a stable paragraph. Keep the latest complete line, never splice words.
   return {lines:orderPhotoLines(accepted).lines.map(line=>line.text),

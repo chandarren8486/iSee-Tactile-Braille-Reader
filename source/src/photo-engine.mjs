@@ -91,6 +91,7 @@ function assess(data) {
 export function createPhotoReader(signal, progress = () => {}, {live=false} = {}) {
   let worker;
   let loading;
+  let previousMode;
   let rejectJob;
   let stopped = false;
   function close() {
@@ -132,15 +133,25 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     // Alternate recovery on subsequent frames instead of holding up good text.
     if (live) {
       const direction=image.sideways ? (attempt%4===3?90:-90) : (attempt%4===3?180:0);
-      const input=attempt%3===1
-        ? cleanPage(image,direction,true,1700,{maxEdge:1800,maxPixels:1_600_000})
-        : screenText(image,direction,1800,1_600_000);
-      return pass(input,attempt%2?PSM.SPARSE_TEXT:PSM.AUTO,false);
+      // Start with the print bounds. Preserve fine screen lettering and give
+      // difficult pages the larger pixel budget on the very next capture.
+      const fine=image.inverted || image.smallPrint;
+      if (attempt===0 && !fine) {
+        return pass(screenText(image,direction,1280,1_000_000),PSM.AUTO,false);
+      }
+      if (attempt%3===2) {
+        const enhanced=cleanPage(image,direction,true,1700,{maxEdge:1800,maxPixels:1_600_000});
+        return pass(enhanced,PSM.SPARSE_TEXT,false);
+      }
+      return pass(screenText(image,direction,1800,1_600_000),PSM.AUTO,false);
     }
 
     async function pass(input, mode, autoTilt) {
       signal.throwIfAborted();
-      await worker.setParameters({ tessedit_pageseg_mode:mode });
+      if (mode!==previousMode) {
+        await worker.setParameters({ tessedit_pageseg_mode:mode });
+        previousMode=mode;
+      }
       signal.throwIfAborted();
       // Encode before dispatch. A user can close the camera while the browser
       // converts a canvas, so check cancellation before handing bytes to OCR.

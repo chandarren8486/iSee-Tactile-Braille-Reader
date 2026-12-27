@@ -3,6 +3,16 @@
 The active repository is [chandarren8486/iSee-Tactile-Braille-Reader](https://github.com/chandarren8486/iSee-Tactile-Braille-Reader).
 The website is [iSee Tactile Reader](https://chandarren8486.github.io/iSee-Tactile-Braille-Reader/).
 
+## v1.9 · Handheld live scanning
+
+The reader starts loading when you open Live scan. It reads the latest frame
+as soon as the camera and English model are ready. Camera movement triggers
+a fresh scan without cancelling a readable snapshot. Clear lines appear on
+the first pass. Less certain lines need a matching reading from another frame.
+The first pass uses a smaller image for large print and keeps more pixels for
+fine print or dark screens. The quality test includes a moving eight-line page
+and a single word alongside static images.
+
 ## v1.8 · Live scan rebuilt
 
 Live scanning now uses one bounded OCR pass per fresh frame, instead of the

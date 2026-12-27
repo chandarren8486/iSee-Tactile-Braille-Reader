@@ -19,34 +19,16 @@ function thumbnail(session,video,area) {
   return ctx.getImageData(0,0,canvas.width,canvas.height).data;
 }
 
-// Skip repeated frames when a reader holds the camera still. Use a small
-// sample of the green channel so this costs much less than another scan.
+// Sample cheaply while idle. Motion triggers a new read, never a veto on a
+// captured frame. Only one frame can be in recognition at any time.
 function changed(session,video,area) {
   const pixels = thumbnail(session,video,area);
-  const previous = session.previous;
-  if (previous && !session.needCheck && performance.now()-session.lastRead < session.retryAfter && difference(pixels,previous)<0.45) return false;
-  if (previous && difference(pixels,previous)>12) session.history=[];
+  const delta = difference(pixels,session.previous);
+  const elapsed = performance.now()-session.lastRead;
+  if (!session.needCheck && elapsed < session.retryAfter && delta < 1.2) return false;
+  if (delta > 12) session.attempt=0;
   session.previous = pixels;
-  session.lastRead = performance.now();
   return true;
-}
-
-// Compare the fine edges of two nearby frames while autofocus settles.
-// A small preview keeps full resolution readback out of the capture loop.
-function edgeScore(preview,video,area) {
-  const ctx=preview.getContext('2d',{willReadFrequently:true});
-  const {width,height}=preview;
-  ctx.drawImage(video,...area,0,0,width,height);
-  const pixels=ctx.getImageData(0,0,width,height).data;
-  let score=0;
-  for (let y=1;y<height-1;y++) {
-    for (let x=1;x<width-1;x++) {
-      const i=4*(y*width+x)+1;
-      const edge=4*pixels[i]-pixels[i-4]-pixels[i+4]-pixels[i-4*width]-pixels[i+4*width];
-      if (Math.abs(edge)>24) score+=Math.min(240,Math.abs(edge));
-    }
-  }
-  return score;
 }
 
 export function connectLiveScan({onOpen, onRead, onPhoto}) {
@@ -150,62 +132,45 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
         }
         const ctx=canvas.getContext('2d',{willReadFrequently:true});
         ctx.drawImage(video,...area,0,0,w,h);
-        const initial=edgeScore(session.preview,video,area);
-        await new Promise(resolve=>setTimeout(resolve,120));
-        if (active !== session) return;
-        const latestArea = scanArea();
-        if (current !== revision || video.readyState < 2 ||
-            area.some((n,i)=>n!==latestArea[i])) {
-          session.previous = null;
-          session.history=[];
-          session.timer=setTimeout(()=>scan(session),120);
-          return;
-        }
-        if (difference(session.previous,thumbnail(session,video,area))>8) {
-          report('Hold the camera steady while it focuses.');
-          session.previous=null;
-          session.timer=setTimeout(()=>scan(session),180);
-          return;
-        }
-        if (edgeScore(session.preview,video,area)>initial) ctx.drawImage(video,...area,0,0,w,h);
         const started=performance.now();
-        report('Reading the text…');
         const result = await session.reader.read(canvas,session.attempt);
         if (active !== session) return;
         session.ready=true;
-        if (current === revision) {
-          const moved=difference(session.previous,thumbnail(session,video,area))>12;
+        session.failures=0;
+        const now=performance.now();
+        const latestArea=scanArea();
+        if (current===revision && area.every((n,i)=>n===latestArea[i])) {
+          // A sharp snapshot stays readable even if the camera pans while the
+          // worker runs. Verify uncertain lines using text from fresh captures.
           const candidates=liveCandidates(result);
-          const now=performance.now();
-          session.history=session.history.filter(frame=>now-frame.time<Math.max(15000,(now-started)*3));
-          const confirmed=confirmLive(candidates,session.history.map(frame=>frame.lines),{moving:moved});
-          session.lastRead = performance.now();
-          session.failures=0;
-          session.attempt=confirmed.lines.length?0:session.attempt+1;
-          session.history.push({time:now,lines:candidates.map(line=>line.text)});
-          session.history=session.history.slice(-3);
-          session.needCheck=!!confirmed.pending.length || (!confirmed.lines.length && session.attempt<3);
-          session.retryAfter=confirmed.lines.length?1800:1400;
-          if (moved) {
-            session.history=[];
-            session.needCheck=true;
-            report('The camera moved. Hold still to read the new text.');
-          } else if (!candidates.length) {
-            report('No clear text yet. Move closer or use Focus on centre. Capture page checks a still image in more detail.');
+          const recent=session.history.filter(frame=>now-frame.time<Math.max(6000,(now-started)*3));
+          const {lines:accepted,pending}=confirmLive(candidates,recent.map(frame=>frame.lines));
+          session.history=[...recent.slice(-2),{time:now,lines:candidates.map(line=>line.text)}];
+          session.lastRead=now;
+          session.attempt=accepted.length || pending.length ? 0 : session.attempt+1;
+          // Give uncertain lines a quick second look. Bound retries on noise.
+          session.needCheck=(pending.length>0 && !session.checking) || (!candidates.length && session.attempt<3);
+          session.checking=pending.length>0 && session.needCheck;
+          session.retryAfter=pending.length?500:accepted.length?3500:1200;
+          if (accepted.length) append(accepted);
+          if (pending.length) {
+            report('Checking unclear lines. Keep the text in view.');
+          } else if (accepted.length) {
+            report('Text read. Move down the page, keeping one line in view.');
           } else {
-            append(confirmed.lines);
-            if (confirmed.pending.length) {
-              report('Checking unclear lines. Keep the text steady.');
-            } else {
-              report('Text read. Move slowly down the page, keeping one line in view.');
-            }
+            report('No clear text yet. Move closer or use Focus on centre. Try Capture page for small print.');
           }
-          el('timing').textContent='Last scan '+((performance.now()-started)/1000).toFixed(1)+' s';
+          el('timing').textContent='Last scan '+((now-started)/1000).toFixed(1)+' s';
           controls('Scanning');
+        } else {
+          session.previous=null;
+          session.history=[];
+          session.needCheck=true;
         }
       }
-      // Never queue frames behind a slow recognition pass on a phone.
-      session.timer = setTimeout(()=>scan(session),session.needCheck ? 160 : 450);
+      // Sample the latest view as soon as OCR is free. Skip idle frames without
+      // imposing the same delay on a new page or a line awaiting confirmation.
+      session.timer = setTimeout(()=>scan(session),session.needCheck ? 35 : 95);
     } catch (error) {
       if (active !== session) return;
       // Recover a stalled recognition worker once, retaining the log and camera.
@@ -226,7 +191,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
 
   function makeReader(session) {
     return createPhotoReader(session.controller.signal,message=>{
-      if(active!==session || session.ready) return;
+      if(active!==session || session.ready || !video.srcObject) return;
       const percent=Number.isFinite(message.progress)?' '+Math.round(message.progress*100)+'%':'';
       report((message.status==='recognizing text'?'Reading text':'Preparing English reader')+percent+'…');
     },{live:true});
@@ -239,9 +204,6 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
       return;
     }
     const session = {controller:new AbortController(), canvas:document.createElement('canvas'),history:[],needCheck:true,attempt:0,failures:0};
-    session.preview = document.createElement('canvas');
-    session.preview.width = 640;
-    session.preview.height = 400;
     session.thumbnail = document.createElement('canvas');
     session.thumbnail.width = 128;
     session.thumbnail.height = 96;
@@ -250,6 +212,9 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     controls('Starting');
     report('Allow camera access to begin.');
     try {
+      // Load the English model while the camera opens, even on a cold start.
+      session.reader=makeReader(session);
+      const prepared=session.reader.ready().then(()=>true,()=>false);
       const stream = await navigator.mediaDevices.getUserMedia({
         audio:false, video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},
       });
@@ -271,14 +236,15 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
       fitGuide();
       controls('Preparing');
       report('Preparing English reader. The first visit downloads its reading files…');
-      session.reader = makeReader(session);
+      session.preparing=true;
       // Show model loading separately from scanning. Do not capture an old
       // frame then spend the first several seconds loading the model behind it.
       let timer;
       try {
-        await Promise.race([session.reader.ready(),new Promise((_,reject)=>{
+        const loaded=await Promise.race([prepared,new Promise((_,reject)=>{
           timer=setTimeout(()=>reject(new Error('Reader loading timed out.')),60000);
         })]);
+        if(!loaded) throw new Error('Reader unavailable.');
       } finally {clearTimeout(timer);}
       if (active !== session) return;
       session.ready=true;
@@ -287,7 +253,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
       scan(session);
     } catch (error) {
       if (active !== session) return;
-      stop(session.reader ? 'The English reader could not load. Check your connection and restart the camera.' : error.name === 'NotAllowedError'
+      stop(session.preparing ? 'The English reader could not load. Check your connection and restart the camera.' : error.name === 'NotAllowedError'
         ? 'Allow camera access in your browser settings, then start again.'
         : 'Camera unavailable. Check the connection or choose a photo.',true);
     }

@@ -86,6 +86,7 @@ function analyse(canvas) {
   const inverted = middle < 120 && percentile(0.999) - middle > middle - percentile(0.001);
   const spread = percentile(0.93)-percentile(0.07);
   const positions = [];
+  let runs=0;
   let left=width, right=0, top=height, bottom=0;
   const radius = Math.min(6, Math.max(1, Math.floor(Math.min(width,height) / 27)));
   const stride = width * radius;
@@ -95,6 +96,7 @@ function analyse(canvas) {
       const i = y * width + x;
       const local = (values[i-radius]+values[i+radius]+values[i-stride]+values[i+stride])/4;
       if ((inverted ? -1 : 1) * (local-values[i]) > threshold) {
+        if (positions.at(-2)!==x-1 || positions.at(-1)!==y) runs++;
         positions.push(x,y);
         left=Math.min(left,x);
         right=Math.max(right,x);
@@ -104,7 +106,10 @@ function analyse(canvas) {
     }
   }
   const inkBounds = {left:left/scale, top:top/scale, right:(right+1)/scale, bottom:(bottom+1)/scale};
-  return { ...findOrientation(positions, width, height), inverted, uneven:spread>32, hasInk:positions.length>0, inkBounds };
+  // Approximate stroke size from consecutive ink pixels in the preview.
+  // Thin print needs more of the original camera resolution on the first pass.
+  const smallPrint=positions.length < 2*runs*2.1;
+  return { ...findOrientation(positions, width, height), inverted, uneven:spread>32, hasInk:positions.length>0, inkBounds, smallPrint };
 }
 
 // Local contrast rejects a slow change of lighting across a sheet. Integral

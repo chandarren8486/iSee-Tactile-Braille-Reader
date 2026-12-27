@@ -11,7 +11,7 @@ assert.deepEqual(confirmLive(liveCandidates({lines:[good,weak]}),[]).lines,['Lib
 assert.deepEqual(confirmLive(liveCandidates({lines:[weak]}),[['open on monday.']]).lines,['Open on Monday']);
 assert.deepEqual(confirmLive(liveCandidates({lines:[makeLine('Bus 11',78)]}),[['Bus 10']]).lines,[]);
 assert.deepEqual(liveCandidates({lines:[makeLine('Buy now',96,1)]}),[]);
-assert.deepEqual(confirmLive(liveCandidates({lines:[good]}),[],{moving:true}).lines,[]);
+assert.deepEqual(confirmLive(liveCandidates({lines:[good]}),[]).lines,['Library hours']);
 assert.deepEqual(mergeLiveLog(['First paragraph','Second paragraph'],['Heading','First paragraph','Second paragraph']),['Heading','First paragraph','Second paragraph']);
 assert.deepEqual(mergeLiveLog(['Library hours.'],['library hours']),['Library hours.']);
 assert.deepEqual(mergeLiveLog(['Market','Tea','Tea','Milk'],['Tea','Tea','Milk','Bread']),['Market','Tea','Tea','Milk','Bread']);
@@ -37,6 +37,12 @@ const cases=[
   {name:'caption and illustration',lines:['Library hours','Monday to Friday'],font:'Arial',size:32,drawing:true},
   {name:'serif small print',lines:['Visiting hours','Monday to Friday','From 10 am to 4 pm'],font:'Times New Roman',size:22,blur:0.4},
   {name:'shadow and tilt',lines:['Morning service','Train to Harbour Station','Platform 4 at 11:35 am'],font:'Arial',size:32,tilt:3.6,shadow:true},
+  {name:'single word',lines:['Entrance'],size:48},
+  {name:'handheld page',size:40,moving:true,lines:[
+    'Our first stop was the bookshop.','A small boat crossed the river.',
+    'A walk beside the river','We crossed the old wooden bridge.',
+    'The village library opens at nine.','Visiting hours','Monday to Friday','Garden Cafe'
+  ].map(t=>t+' '+t)},
 ];
 try{
   for(const engine of (process.env.LIVE_ENGINE==='webkit'?[webkit]:[chromium])){
@@ -103,9 +109,26 @@ try{
         };
       });
       for(const item of cases){
-        await page.evaluate(item=>window.paint(item),item);
+        await page.evaluate(item=>{
+          window.paint(item);
+          if (!item.moving) return;
+          // The same readable page shifts throughout the OCR job. v1.8
+          // could skip every capture, or throw away the worker's result.
+          let tick=0;
+          function move(){
+            const c=testCamera.getContext('2d');
+            c.fillStyle='#f9f6ee';
+            c.fillRect(0,0,1920,1080);
+            c.fillStyle='#1d201c';
+            c.font='40px Arial';
+            const x=100+10*Math.sin(++tick/2), y=160+8*Math.cos(tick/2);
+            item.lines.forEach((line,j)=>c.fillText(line,x,y+j*100));
+          }
+          move();
+          window.movementTimer=setInterval(move,50);
+        },item);
         if(await page.locator('#live-dialog').isVisible()){
-          await page.click('#live-clear');
+          if(await page.isEnabled('#live-clear'))await page.click('#live-clear');
         }else await page.locator('[data-open-live]').first().click();
         const start=Date.now(),before=await page.evaluate(()=>window.ocrPasses);
         if(item.lines.length){
@@ -115,8 +138,13 @@ try{
           },item.lines,{timeout:process.env.BASELINE?45000:18000});}
           catch(error){if(!process.env.BASELINE)throw Error(item.name+': '+await page.locator('#live-status').innerText()+'; '+JSON.stringify(await page.locator('#live-lines li').allTextContents()),{cause:error});}
         }else await page.waitForTimeout(4000);
+        const elapsed=Date.now()-start;
+        if(item.moving){
+          await page.waitForTimeout(1200);
+          await page.evaluate(()=>clearInterval(window.movementTimer));
+        }
         const lines=await page.locator('#live-lines li').allTextContents();
-        const metric={engine:engine.name(),name:item.name,ms:Date.now()-start,passes:await page.evaluate(()=>window.ocrPasses)-before,lines};
+        const metric={engine:engine.name(),name:item.name,ms:elapsed,passes:await page.evaluate(()=>window.ocrPasses)-before,lines};
         console.log(JSON.stringify(metric));
         if(!process.env.BASELINE)assert.deepEqual(lines,item.lines);
       }
