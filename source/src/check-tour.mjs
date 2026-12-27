@@ -42,6 +42,7 @@ for (const engine of [chromium,webkit].filter(e=>!process.env.TOUR_ENGINE||e.nam
     console.log(engine.name()+': checking initial playback');
     const movie=page.locator('#tour video');
     await page.waitForFunction(()=>document.querySelector('#tour video').readyState>=2);
+    assert(await movie.evaluate(v=>!v.muted),'Intro should have audio enabled before playback');
     await page.locator('#tour-listen').tap();
     await page.waitForFunction(()=>document.querySelector('#tour video').currentTime>0.5);
     assert((await movie.getAttribute('src')).endsWith('reader-demo-mobile.mp4'));

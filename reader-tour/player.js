@@ -6,7 +6,7 @@
     <h2 id="tour-heading">How iSee works</h2>
     <button type="button" id="tour-skip" autofocus>Skip intro <span aria-hidden="true">→</span></button>
   </div>
-  <video controls muted playsinline webkit-playsinline preload="metadata" poster="./reader-tour/reader.jpg" aria-label="iSee Tactile Reader demonstration"></video>
+  <video controls playsinline webkit-playsinline preload="metadata" poster="./reader-tour/reader.jpg" aria-label="iSee Tactile Reader demonstration"></video>
   <div class="tour-bar">
     <button type="button" id="tour-listen">Listen from start</button>
     <a id="tour-open" href="https://youtu.be/5usZQFf7hqw" target="_blank" rel="noopener">Open video on YouTube</a>
@@ -28,7 +28,7 @@
   let sourceIndex=0;
   let playAttempt=0;
   const sources=['./reader-tour/reader-demo-mobile.mp4','./reader-tour/reader-demo.mp4'];
-  video.defaultMuted=true;
+  video.defaultMuted=false;
   video.playsInline=true;
   const initial=location.hash==='#demo'||(!location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   function preferredOff(){
@@ -41,7 +41,7 @@
   function updateAudio(){
     const silent=video.muted||video.volume===0;
     listen.hidden=!failed && !silent && !blocked && !video.paused;
-    listen.textContent=failed?'Retry video':video.paused||blocked?'Play video':silent?'Listen from start':'Play video';
+    listen.textContent=failed?'Retry video':video.paused||blocked?'Play with sound':silent?'Listen from start':'Play video';
   }
   function play(){
     blocked=false;
@@ -52,7 +52,7 @@
       if(!dialog.open||error.name==='AbortError'||video.error)return;
       blocked=true;
       updateAudio();
-      announce('Press play to start the demonstration.');
+      announce('Tap Play with sound to start the demonstration.');
     });
   }
   function loadSource(index){
@@ -80,7 +80,7 @@
     if(dialog.open || document.querySelector('dialog[open]'))return;
     opener=button;
     const manual=Boolean(button);
-    video.muted=!manual;
+    video.muted=false;
     skip.innerHTML=manual?'Close <span aria-hidden="true">×</span>':'Skip intro <span aria-hidden="true">→</span>';
     hide.hidden=preferredOff();
     dialog.querySelector('details').open=false;
@@ -93,7 +93,7 @@
     if(!manual && matchMedia('(prefers-reduced-motion: reduce)').matches){
       blocked=true;
       updateAudio();
-      announce('Press play to start the demonstration.');
+      announce('Tap Play with sound to start the demonstration.');
     }else play();
   }
   function finish(){
