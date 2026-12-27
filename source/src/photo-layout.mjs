@@ -66,15 +66,17 @@ function samePosition(b,box){
 // Sans-serif I is sometimes classified as a vertical divider. Require a
 // printed capital aligned with confident prose, not a table edge or label.
 function photoToken(word,index,words) {
-  if(word.text!=='|' || word.confidence<80 || words.length<4) return word;
+  if(word.text!=='|' || word.confidence<75 || words.length<4) return word;
   const next=words[index+1], prev=words[index-1];
   if(!next || next.confidence<85 || !/^[a-z]{2,}/.test(next.text)) return word;
   if(prev && !/[.!?]$/.test(prev.text) && !/^(and|but|when|if|that)$/i.test(prev.text)) return word;
   const box=word.bbox, height=box.y1-box.y0;
   const gap=next.bbox.x0-box.x1, neighbour=next.bbox.y1-next.bbox.y0;
+  // A descender in the next word can extend below the baseline of "I".
+  const bottomTolerance=/[gjpqy]/.test(next.text) ? 0.4 : 0.3;
   if(box.x1-box.x0>=height*0.3 || gap<=0 || gap>=height ||
      height<neighbour*0.75 || height>neighbour*1.65 ||
-     Math.abs(box.y1-next.bbox.y1)>=height*0.3) return word;
+     Math.abs(box.y1-next.bbox.y1)>=height*bottomTolerance) return word;
   return {...word,text:'I'};
 }
 
@@ -179,7 +181,8 @@ function splitRuns(item,height) {
     if(i<words.length && words[i].bbox.x0-words[i-1].bbox.x1<gap) continue;
     const group=words.slice(start,i);
     const box={...item.box,x0:Math.min(...group.map(w=>w.bbox.x0)),x1:Math.max(...group.map(w=>w.bbox.x1))};
-    const text=group.map(word=>word.text.trim()).join(' ');
+    const text=group.length===words.length && item.confirmedText
+      ? item.confirmedText : group.map(word=>word.text.trim()).join(' ');
     runs.push({...line(text,box),clear:item.clear});
     start=i;
   }

@@ -2,6 +2,7 @@ import { createWorker, OEM, PSM } from 'tesseract.js';
 import { CELLS } from './demo.mjs';
 import { recognizedLines, corroboratePhoto } from './photo-layout.mjs';
 import { preparePhoto, cleanPage, screenText, livePage } from './photo-image.mjs';
+import {strongRows,checkPhotoRows} from './live-policy.mjs';
 
 const hosted = location.protocol !== 'file:';
 const runtime = new URL('./reading-engine/', document.baseURI).href;
@@ -131,24 +132,27 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     // Live video gets one bounded pass per fresh frame. Photo retries can take
     // several seconds on a phone and must not run before every live result.
     // Alternate recovery on subsequent frames instead of holding up good text.
+    function cameraInput(stage,direction){
+      // Start with the print bounds. Preserve fine screen lettering and give
+      // difficult pages the larger pixel budget on the very next capture.
+      const fine=image.inverted || image.smallPrint;
+      if (stage==='fast' && !fine) {
+        return screenText(image,direction,1280,1_000_000);
+      }
+      // Use a second scale for the final order check. Sparse segmentation
+      // is reserved for recovery because it can rearrange columns.
+      if (stage==='order') return screenText(image,direction,1650,1_450_000);
+      return screenText(image,direction,1800,1_600_000);
+    }
     if (live) {
       const page=livePage(image);
       if(page) return pass(page,PSM.AUTO,false);
       const direction=image.sideways ? (attempt==='rotate'?90:-90) : (attempt==='rotate'?180:0);
-      // Start with the print bounds. Preserve fine screen lettering and give
-      // difficult pages the larger pixel budget on the very next capture.
-      const fine=image.inverted || image.smallPrint;
-      if (attempt==='fast' && !fine) {
-        return pass(screenText(image,direction,1280,1_000_000),PSM.AUTO,false);
-      }
-      // Use a second scale for the final order check. Sparse segmentation
-      // is reserved for recovery because it can rearrange columns.
-      if (attempt==='order') return pass(screenText(image,direction,1650,1_450_000),PSM.AUTO,false);
       if (attempt==='enhance') {
         const enhanced=cleanPage(image,direction,true,1700,{maxEdge:1800,maxPixels:1_600_000});
         return pass(enhanced,PSM.SPARSE_TEXT,false);
       }
-      return pass(screenText(image,direction,1800,1_600_000),PSM.AUTO,false);
+      return pass(cameraInput(attempt,direction),PSM.AUTO,false);
     }
 
     async function pass(input, mode, autoTilt) {
@@ -175,6 +179,51 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
       }
       return reading;
     }
+    // Use fresh renderings of the single still. Rescanning identical pixels
+    // with identical settings would count the same error more than once.
+    async function confirmPhoto(reading, direction, curved=false) {
+      const {data,...result}=reading;
+      if(!data) return result;
+      const reference=reading.lines;
+      if(!reading.unclear && !reading.ambiguous && !image.uneven && !image.smallPrint && reference.length<5 &&
+         reading.confidence>=90 && !reference.some(row=>row.words.some(w=>w.confidence<80))) return result;
+      // Limit the line alignment matrix on exceptionally long documents.
+      if(data.rotateRadians || reference.length>300) return result;
+      progress({status:'checking text'});
+      const checks=[];
+      const sizes=new Set([selected.width+'x'+selected.height]);
+      const view=curved ? {...image,original:selected,tilt:0} : image;
+      for(const stage of ['fine','order']){
+        // Leave time for Braille output on slower phones.
+        if(performance.now()-started>55_000) break;
+        const target=stage==='fine'?2000:1650;
+        let input=curved
+          ? cleanPage(view,0,false,target,{maxEdge:target,maxPixels:stage==='fine'?2_500_000:1_800_000})
+          : cameraInput(stage,direction);
+        if(sizes.has(input.width+'x'+input.height)){
+          const edge=Math.round(Math.max(input.width,input.height)*0.88);
+          input=cleanPage({...image,original:input,tilt:0,inverted:false},0,false,edge,{maxEdge:edge});
+        }
+        const key=input.width+'x'+input.height;
+        if(sizes.has(key)) break;
+        sizes.add(key);
+        let alternate;
+        try {
+          alternate=await pass(input,PSM.AUTO,false);
+        } catch(error) {
+          signal.throwIfAborted();
+          if(!reference.length) throw error;
+          // If an optional check fails, keep the complete primary reading.
+          return {...result,unclear:Math.max(1,result.unclear)};
+        }
+        const trusted=strongRows(alternate);
+        checks.push(trusted);
+        if(!trusted.length || trusted.length>300) return result;
+      }
+      result.lines=checkPhotoRows(reference,checks);
+      return result;
+    }
+    const started=performance.now();
     const enhanced = image.inverted || image.uneven;
     const resize = Math.max(image.original.width,image.original.height)<1080;
     let direction = image.sideways ? -90 : 0;
@@ -228,8 +277,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
             corroboratePhoto(best.data,alternate.data);
             best=assess(best.data);
           }
-          delete best.data;
-          return best;
+          return confirmPhoto(best,direction,true);
         }
       }
     }
@@ -260,8 +308,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     if (!best.lines.length || (best.confidence<75 && best.unclear>best.legible/3)) {
       await retry(image.original,PSM.SINGLE_BLOCK,false);
     }
-    delete best.data;
-    return best;
+    return confirmPhoto(best,direction);
   }
 
   async function read(source, attempt='fast') {

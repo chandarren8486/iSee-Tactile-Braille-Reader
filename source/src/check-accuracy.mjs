@@ -3,6 +3,27 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {checkPhotoRows} from './live-policy.mjs';
+
+// Exercise disagreements that are hard to reproduce across system fonts.
+const row=(text,confidence=95)=>({text,words:text.split(' ').map(text=>({text,confidence}))});
+const baseRow=row('Please read the printed farm carefully.');
+baseRow.words[4].confidence=48;
+const correction=row('Please read the printed form carefully.');
+const title=row('Reading guide');
+const repeated=[title,correction,correction];
+assert.equal(checkPhotoRows([baseRow],[[correction],[correction]])[0].text,correction.text);
+assert.equal(checkPhotoRows([baseRow],[[correction],[row('Please read the printed card carefully.')]])[0].text,baseRow.text);
+assert.deepEqual(checkPhotoRows([correction,correction],[repeated,repeated]),repeated);
+assert.deepEqual(checkPhotoRows([],[repeated,repeated]),repeated);
+assert.deepEqual(checkPhotoRows([correction],[repeated,[correction]]),[correction]);
+const clipped=row('She came home late.');
+const complete=row('She came home very late.');
+assert.equal(checkPhotoRows([clipped],[[complete],[complete]])[0].text,complete.text);
+assert.deepEqual(checkPhotoRows([title,correction],[[correction],[correction]]),[title,correction]);
+const price=row('The ticket costs $32 today.',60);
+const different=row('The ticket costs $82 today.');
+assert.equal(checkPhotoRows([price],[[different],[different]])[0].text,price.text);
 
 const source=process.argv[2]??'work/isee-photo-reader';
 const base='/isee-camera-braille-test/';
@@ -43,6 +64,7 @@ const prose=['Visiting the coast',
   'The train arrived at five.',
   'The journey home was quiet.'];
 const fixtures=[
+  ['slanted first person',prose,{width:1050,height:1520,shadow:0.44,tilt:-1.5,noise:4}],
   ['portrait prose',prose,{width:990,height:1520,shadow:0.42}],
   ['portrait tilt',prose,{width:990,height:1520,tilt:3.2,shadow:0.53}],
   ['portrait small print',prose,{width:990,height:1520,shadow:0.36,scale:0.68,blur:0.38}],

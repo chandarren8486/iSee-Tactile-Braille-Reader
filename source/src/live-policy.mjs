@@ -1,4 +1,4 @@
-import {orderPhotoLines} from './photo-layout.mjs';
+import {orderPhotoLines,matchingLines} from './photo-layout.mjs';
 
 // Tolerate presentation changes between frames, never a different word or
 // number. This allows curly quotes/spacing/case without fuzzy OCR guesses.
@@ -6,7 +6,7 @@ export const liveKey=text=>text.toLowerCase().normalize('NFKC')
   .replace(/[’‘]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim()
   .replace(/[.!?,;:]+$/,'');
 
-export function liveCandidates(result) {
+export function strongRows(result) {
   const candidates=[];
   for(const line of result.lines){
     const words=line.words??[];
@@ -17,9 +17,13 @@ export function liveCandidates(result) {
     if (!prose && (line.omitted || mean<76 || words.some(w=>w.confidence<55))) continue;
     candidates.push(line);
   }
+  return candidates;
+}
+
+export function liveCandidates(result) {
   // Lay out the whole frame before confirming individual rows. A paragraph
   // must keep the same reading order as its uncertain words become legible.
-  return orderPhotoLines(candidates).lines;
+  return orderPhotoLines(strongRows(result)).lines;
 }
 
 // Keep punctuation, case, and digits when voting, including occurrences of
@@ -67,6 +71,66 @@ function resolveWords(choices) {
     return null;
   });
   return {words:longest,matched,text:matched===longest?words.join(' '):null};
+}
+
+// Still photos have a fixed page. Use the live word vote only between
+// corresponding rows. Keep the full-resolution boxes for manual layout.
+export function checkPhotoRows(reference, passes) {
+  if(passes.length!==2) return reference;
+  const [left,right]=passes;
+  // Recover whole omitted rows only if both views agree on the entire
+  // sequence and contain every original row, including repeated occurrences.
+  if(left.length>reference.length && left.length===right.length &&
+     left.every((row,i)=>printKey(row.text)===printKey(right[i].text)) &&
+     matchingLines(left.map(row=>printKey(row.text)),reference.map(row=>printKey(row.text))).length===reference.length){
+    return left;
+  }
+  const originals=reference.map(row=>printKey(row.text));
+  const votes=reference.map(()=>[]);
+  for(const rows of passes){
+    const incoming=rows.map(row=>printKey(row.text));
+    const anchors=alignLines(incoming,originals,photoMatch);
+    for(const [index,source] of anchors) votes[index].push(rows[source]);
+  }
+  return reference.map((row,i)=>{
+    const [a,b]=votes[i];
+    if(!a || !b) return row;
+    // A crop can lose a heading or a short word. Require two complete
+    // readings before extending a row, and never shorten the original.
+    const tokens=row.words;
+    if(tokens.length>=3 && a.text===b.text && a.words.length>tokens.length &&
+        a.words.length<=tokens.length+2 && !/\d/.test(row.text+a.text)){
+      if(photoMatch(a.text,row.text)) return {...row,text:a.text,confirmedText:a.text};
+    }
+    if(a.words.length!==tokens.length || b.words.length!==tokens.length || a.text===row.text || b.text===row.text) return row;
+    if(!tokens.some(w=>w.confidence<85)) return row;
+    const choices=new Map();
+    for(const item of [row,a,b]){
+      const key=printKey(item.text);
+      const entry=choices.get(key)??{text:item.text,count:0};
+      entry.count++;
+      choices.set(key,entry);
+    }
+    const decision=resolveWords(choices);
+    if(!decision.text || decision.text===row.text) return row;
+    const words=tokens.map((word,j)=>{
+      const x=a.words[j],y=b.words[j];
+      if(word.confidence>=85 || x.text!==y.text || x.confidence<80 || y.confidence<80 ||
+         /\d/.test(word.text+x.text)) return word;
+      return {...word,text:x.text,confidence:Math.min(x.confidence,y.confidence)};
+    });
+    return {...row,words,text:words.map(w=>w.text.trim()).join(' ')};
+  });
+}
+
+function photoMatch(incoming,original) {
+  const score=verificationMatch(incoming,original);
+  if(score) return score;
+  const base=original.split(/\s+/), extra=incoming.split(/\s+/);
+  if(base.length<3 || extra.length<=base.length || extra.length>base.length+2) return 0;
+  let i=0;
+  for(const word of extra) if(word===base[i]) i++;
+  return i===base.length?1:0;
 }
 
 export function verifyLive(frames) {
