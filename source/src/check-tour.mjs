@@ -44,7 +44,7 @@ for (const engine of [chromium,webkit].filter(e=>!process.env.TOUR_ENGINE||e.nam
     await page.waitForFunction(()=>document.querySelector('#tour video').readyState>=2);
     await page.locator('#tour-listen').tap();
     await page.waitForFunction(()=>document.querySelector('#tour video').currentTime>0.5);
-    assert((await movie.getAttribute('src')).endsWith('reader-mobile.mp4'));
+    assert((await movie.getAttribute('src')).endsWith('reader-demo-mobile.mp4'));
     assert(await movie.evaluate(v=>!v.muted && !v.error));
     const width=await page.locator('#tour').evaluate(d=>d.scrollWidth<=d.clientWidth);
     assert(width,'Opening video overflows the mobile viewport');
@@ -58,11 +58,11 @@ for (const engine of [chromium,webkit].filter(e=>!process.env.TOUR_ENGINE||e.nam
     console.log(engine.name()+': checking fallback');
     const fallback=await context.newPage();
     await fallback.bringToFront();
-    await fallback.route('**/reader-mobile.mp4',route=>route.fulfill({
+    await fallback.route('**/reader-demo-mobile.mp4',route=>route.fulfill({
       status:200,contentType:'video/mp4',body:'invalid video for recovery test',
     }));
     await fallback.goto(url+'#demo');
-    await fallback.waitForFunction(()=>document.querySelector('#tour video').getAttribute('src').endsWith('/reader.mp4'));
+    await fallback.waitForFunction(()=>document.querySelector('#tour video').getAttribute('src').endsWith('/reader-demo.mp4'));
     await fallback.locator('#tour-listen').tap();
     await fallback.waitForFunction(()=>document.querySelector('#tour video').currentTime>0.5);
     await fallback.close();
