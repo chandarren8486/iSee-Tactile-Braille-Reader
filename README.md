@@ -1,7 +1,10 @@
 # iSee Tactile Reader
 
+<p align="center"><img src="./isee-green-tagline.png" alt="iSee logo: A new way to see, through touch and sound." width="640"></p>
+
 The active repository is [chandarren8486/iSee-Tactile-Braille-Reader](https://github.com/chandarren8486/iSee-Tactile-Braille-Reader).
 The website is [iSee Tactile Reader](https://chandarren8486.github.io/iSee-Tactile-Braille-Reader/).
+Watch the [iSee Tactile Reader demo video](https://youtu.be/5usZQFf7hqw) on YouTube.
 
 ## v1.9 · Handheld live scanning
 
