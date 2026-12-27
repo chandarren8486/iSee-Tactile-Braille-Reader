@@ -1,7 +1,7 @@
 import { createWorker, OEM, PSM } from 'tesseract.js';
 import { CELLS } from './demo.mjs';
 import { recognizedLines } from './photo-layout.mjs';
-import { preparePhoto, cleanPage, screenText } from './photo-image.mjs';
+import { preparePhoto, cleanPage, screenText, livePage } from './photo-image.mjs';
 
 const hosted = location.protocol !== 'file:';
 const runtime = new URL('./reading-engine/', document.baseURI).href;
@@ -69,8 +69,8 @@ async function prepareTranslator() {
 
 // Rate an entire pass. Keep the winning text and coordinates together so a
 // second scan can never introduce duplicate lines or mismatched prices.
-function assess(data) {
-  const {lines,omitted} = recognizedLines(data);
+function assess(data, live=false) {
+  const {lines,omitted} = recognizedLines(data,live);
   const words = lines.flatMap(line => line.words ?? []);
   const confidence = words.reduce((sum,word)=>sum+word.confidence,0) / Math.max(1,words.length);
   let evidence = 0, unclear = omitted, legible = 0;
@@ -132,6 +132,8 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     // several seconds on a phone and must not run before every live result.
     // Alternate recovery on subsequent frames instead of holding up good text.
     if (live) {
+      const page=livePage(image);
+      if(page) return {...await pass(page,PSM.AUTO,false),singleColumn:true};
       const direction=image.sideways ? (attempt%4===3?90:-90) : (attempt%4===3?180:0);
       // Start with the print bounds. Preserve fine screen lettering and give
       // difficult pages the larger pixel budget on the very next capture.
@@ -162,7 +164,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
       if (stopped) return empty;
       const result = await worker.recognize(bytes, {rotateAuto:autoTilt}, {blocks:true,text:true});
       signal.throwIfAborted();
-      return assess(result.data);
+      return assess(result.data,live);
     }
     const enhanced = image.inverted || image.uneven;
     const resize = Math.max(image.original.width,image.original.height)<1080;

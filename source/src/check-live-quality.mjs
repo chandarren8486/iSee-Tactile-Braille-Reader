@@ -17,6 +17,25 @@ assert.deepEqual(mergeLiveLog(['Library hours.'],['library hours']),['Library ho
 assert.deepEqual(mergeLiveLog(['Market','Tea','Tea','Milk'],['Tea','Tea','Milk','Bread']),['Market','Tea','Tea','Milk','Bread']);
 assert.deepEqual(mergeLiveLog(['Bus 10'],['Bus 11']),['Bus 10','Bus 11']);
 
+// A later close-up should repair clipped rows in place, including a
+// prefix and suffix captured in different frames of the same page.
+const paragraph=[
+  'The bridge opens at sunrise. The world might',
+  'tell you that it is time to cross.',
+  'The walkers reach the far bank.'
+];
+const partial=['e world might','tell you that i',paragraph[2]];
+assert.deepEqual(mergeLiveLog(partial,paragraph),paragraph);
+assert.deepEqual(mergeLiveLog(paragraph,partial),paragraph);
+assert.deepEqual(mergeLiveLog(paragraph,[paragraph[2],paragraph[0]]),paragraph);
+assert.deepEqual(mergeLiveLog(paragraph,[paragraph[1].replace('it is','is')]),paragraph);
+assert.deepEqual(mergeLiveLog(['Train arrives at platform 12'],['Train arrives at platform 13']),
+  ['Train arrives at platform 12','Train arrives at platform 13']);
+const mixed=makeLine('Several words surround one uncertain reading here.',95);
+mixed.words[3].confidence=38;
+assert.deepEqual(confirmLive(liveCandidates({lines:[mixed]}),[]).pending,[mixed.text]);
+assert.deepEqual(confirmLive(liveCandidates({lines:[mixed]}),[[mixed.text]]).lines,[mixed.text]);
+
 const root=path.resolve(process.argv[2]??'.');
 const server=createServer(async(req,res)=>{
   try{

@@ -1,5 +1,5 @@
 import { createPhotoReader } from './photo-engine.mjs';
-import { liveCandidates, confirmLive, mergeLiveLog } from './live-policy.mjs';
+import { liveKey, liveCandidates, confirmLive, mergeLiveLog } from './live-policy.mjs';
 
 function difference(a,b) {
   if(!a || !b) return Infinity;
@@ -89,15 +89,17 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
   function append(batch) {
     const follow = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 35;
     const merged=mergeLiveLog(lines,batch);
-    if(merged.length===lines.length) return;
+    if(merged.length===lines.length && merged.every((text,i)=>lines[i]===text)) return;
     lines.splice(0,lines.length,...merged);
     lines.forEach((text,index)=>{
       const next=log.children[index];
       if(next?.textContent===text) return;
       const item = document.createElement('li');
       item.textContent = text;
-      log.insertBefore(item,next??null);
+      if(next) next.replaceWith(item);
+      else log.append(item);
     });
+    while(log.children.length>lines.length) log.lastElementChild.remove();
     if (follow) scroll.scrollTop = scroll.scrollHeight;
   }
   function stop(message='Camera stopped.', error=false) {
@@ -152,7 +154,14 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
           session.needCheck=(pending.length>0 && !session.checking) || (!candidates.length && session.attempt<3);
           session.checking=pending.length>0 && session.needCheck;
           session.retryAfter=pending.length?500:accepted.length?3500:1200;
-          if (accepted.length) append(accepted);
+          if (accepted.length) {
+            // Use the positions of pending lines as temporary anchors, even
+            // when the second pass sees only the newly confirmed middle row.
+            const known=new Set([...lines,...accepted].map(liveKey));
+            const frame=candidates.map(line=>line.text);
+            const ordered=recent.reduceRight((batch,prior)=>mergeLiveLog(prior.lines,batch),frame);
+            append(ordered.filter(text=>known.has(liveKey(text))));
+          }
           if (pending.length) {
             report('Checking unclear lines. Keep the text in view.');
           } else if (accepted.length) {

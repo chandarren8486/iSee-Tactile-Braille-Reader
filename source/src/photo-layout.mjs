@@ -23,14 +23,14 @@ function plausibleWord(word, isolated) {
   return confidence >= (letters <= 2 ? 70 : 60);
 }
 
-export function recognizedLines(data) {
+export function recognizedLines(data, live=false) {
   const lines = [];
   let omitted = 0;
   for (const block of data.blocks ?? []) {
     for (const paragraph of block.paragraphs) {
       for (const item of paragraph.lines) {
         const candidates = item.words.filter(word => validBox(word.bbox) && word.text.trim());
-        const words = candidates.filter((word,index) => {
+        let words = candidates.filter((word,index) => {
           if (!plausibleWord(word,false)) return false;
           // Don't let a caption lend credibility to a distant icon or border.
           if (plausibleWord(word,true)) return true;
@@ -47,6 +47,16 @@ export function recognizedLines(data) {
         if (!reliable) {
           omitted += candidates.length;
           continue;
+        }
+        // Retain a weak word inside strong prose for verification on another
+        // frame. Never silently join the words on either side of a hole.
+        if (live && words.length >= 5 && words.length >= candidates.length-2) {
+          const first=candidates.indexOf(words[0]), last=candidates.indexOf(words.at(-1));
+          const restored=candidates.slice(first,last+1);
+          if (restored.every(word=>
+            words.includes(word) || (word.confidence>=30 && /^[a-z]+(?:['’][a-z]+)?[.,!?;:]?$/i.test(word.text.trim())))) {
+            words=restored;
+          }
         }
         omitted += candidates.length - words.length;
         // Recompute the bounds so a removed illustration cannot span two columns.

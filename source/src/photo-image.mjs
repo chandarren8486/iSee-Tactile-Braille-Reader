@@ -198,3 +198,118 @@ export function cleanPage(photo, direction=0, enhance=true, targetEdge=1550, {ma
   if (enhance) levelLighting(ctx,canvas.width,canvas.height,inverted);
   return canvas;
 }
+
+// On dense pages the book spine can be stronger than the text in the
+// orientation detector. Look for regular horizontal print in the centre
+// and trace the curve of those lines towards both edges.
+export function livePage(image) {
+  const {original, inverted} = image;
+  const {width, height} = original;
+  if (inverted || width < 540 || height < 520) return;
+  const strip = Math.ceil(width / 32);
+  const ink = greyLevels(original.getContext('2d').getImageData(0,0,width,height).data);
+  const profiles = [];
+  for (let x=0; x<width; x+=strip) {
+    const rows = new Float32Array(height);
+    const end = Math.min(width,x+strip);
+    for (let y=7; y<height-7; y++) {
+      for (let i=y*width+x; i<y*width+end; i++) {
+        const contrast = (ink[i-7*width]+ink[i+7*width])/2 - ink[i];
+        if (contrast > 32) rows[y]++;
+      }
+    }
+    profiles.push(rows);
+  }
+  const middle = Math.floor(profiles.length/2);
+  const centres = [];
+  let start = -1;
+  for (let y=1; y<height; y++) {
+    let density=0;
+    for (let k=middle-3; k<=middle+2; k++) density+=profiles[k][y];
+    if (density>strip*0.25) {
+      if (start<0) start=y;
+    } else if (start>=0) {
+      if (y-start>=6) centres.push((start+y)/2);
+      start=-1;
+    }
+  }
+  if (centres.length<9) return;
+  const gaps=centres.slice(1).map((y,i)=>y-centres[i]).sort((a,b)=>a-b);
+  const pitch=gaps[Math.floor(gaps.length/2)];
+  if (pitch<14 || pitch>height/8) return;
+
+  const anchors=centres.filter((y,i)=>(
+    (y-centres[i-1] >= pitch*0.7 && y-centres[i-1] <= pitch*1.45) ||
+    (centres[i+1]-y >= pitch*0.7 && centres[i+1]-y <= pitch*1.45)
+  ));
+  if (anchors.length<8 || anchors.length>100 || anchors.length<centres.length*0.6) return;
+  const adjacent=anchors.slice(1).filter((y,i)=>Math.abs(y-anchors[i]-pitch)<pitch*0.22);
+  if (adjacent.length < 6) return;
+  // Neighbouring lines curve together. Fit a shared displacement in each
+  // column, using nearby lines when a row ends early or a margin is blank.
+  const shifts=anchors.map(()=>new Float32Array(profiles.length));
+  for(const sign of [-1,1]){
+    for(let k=middle+sign; k>=0 && k<profiles.length; k+=sign){
+      const scores=anchors.map((y,i)=>{
+        const previous=shifts[i][k-sign];
+        const profile=profiles[k];
+        const limit=Math.ceil(strip*0.26);
+        let best=0, step=0;
+        for(let d=-limit;d<=limit;d++){
+          let score=-Math.abs(d)*strip*0.04;
+          for(let dy=-Math.round(pitch*0.45);dy<=pitch*0.45;dy++){
+            const row=Math.round(y+previous+d)+dy;
+            score+=(profile[row]||0)*(1-Math.abs(dy)/(pitch*0.45));
+          }
+          if(score>best){best=score;step=d;}
+        }
+        return {step,weight: Math.min(best,strip*pitch*0.07)};
+      });
+      anchors.forEach((y,i)=>{
+        let total=0,weight=0;
+        for(let j=0;j<anchors.length;j++){
+          const distance=(anchors[j]-y)/(pitch*1.25);
+          const w=scores[j].weight*Math.exp(-distance*distance/2);
+          total+=w*scores[j].step;
+          weight+=w;
+        }
+        shifts[i][k]=shifts[i][k-sign]+total/Math.max(1,weight);
+      });
+    }
+  }
+  // Omit a dark binding when it runs nearly the full height of the frame.
+  function margin(start,sign) {
+    let edge=start;
+    for(let x=start;Math.abs(x-start)<width*0.06;x+=sign){
+      let dark=0;
+      for(let y=0;y<height;y+=8) if(ink[y*width+x]<130) dark++;
+      if(dark>height/16) edge=x+sign*4;
+    }
+    return edge;
+  }
+  const first=margin(0,1), last=margin(width-1,-1);
+  const page=surface(width,height);
+  const ctx=page.getContext('2d');
+  const output=ctx.createImageData(width,height);
+  output.data.fill(255);
+  let band=0;
+  for(let y=0;y<height;y++){
+    while(band+1<anchors.length && y>anchors[band+1]) band++;
+    const next=Math.min(band+1,anchors.length-1);
+    const t=Math.max(0,(y-anchors[band])/(anchors[next]-anchors[band]||1));
+    for(let x=first;x<=last;x++){
+      const pos=Math.max(0,x/strip-0.5);
+      const left=Math.floor(pos), right=Math.min(left+1,profiles.length-1);
+      const a=shifts[band], b=shifts[next];
+      const dy=(1-t)*(a[left]+(a[right]-a[left])*(pos-left))+t*(b[left]+(b[right]-b[left])*(pos-left));
+      const row=Math.floor(y+dy);
+      if(row<0 || row>=height-1)continue;
+      const index=row*width+x;
+      const value=ink[index]+(ink[index+width]-ink[index])*(y+dy-row);
+      const i=4*(y*width+x);
+      output.data[i]=output.data[i+1]=output.data[i+2]=value;
+    }
+  }
+  ctx.putImageData(output,0,0);
+  return cleanPage({...image,original:page,tilt:0},0,false,2350,{maxEdge:2450,maxPixels:3_200_000});
+}
