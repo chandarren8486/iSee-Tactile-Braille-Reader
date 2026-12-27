@@ -15,23 +15,88 @@ export function liveCandidates(result) {
     const strong=words.filter(w=>w.confidence>=80).length;
     const prose=words.length>=5 && mean>=80 && strong>=words.length*0.7;
     if (!prose && (line.omitted || mean<76 || words.some(w=>w.confidence<55))) continue;
-    const letters=(line.text.match(/[a-z]/gi)??[]).length;
-    const clear=!line.omitted && mean>=92 && words.every(w=>w.confidence>=84) && letters>=4;
-    candidates.push({...line,clear});
+    candidates.push(line);
   }
   // Lay out the whole frame before confirming individual rows. A paragraph
   // must keep the same reading order as its uncertain words become legible.
   return orderPhotoLines(candidates).lines;
 }
 
-export function confirmLive(candidates,history) {
-  const previous=new Set(history.flat().map(liveKey));
-  const lines=[],pending=[];
-  for(const line of candidates){
-    const accepted=line.clear || previous.has(liveKey(line.text));
-    (accepted?lines:pending).push(line.text);
+// Keep punctuation, case, and digits when voting, including occurrences of
+// the same word in different positions. Only normalise typography and spaces.
+function printKey(text) {
+  return text.normalize('NFKC').replace(/[’‘]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim();
+}
+
+export function verifyLive(frames) {
+  const latest=frames.at(-1)??[];
+  const wordCount=text=>text.split(/\s+/).length;
+  const count=frame=>frame.reduce((sum,text)=>sum+wordCount(text),0);
+  const checks=Math.min(frames.length,3);
+  const words=count(latest);
+  const progress={checks,words,matched:0,percent:words?Math.round(100*checks/3):0,lines:[]};
+  if(!words || checks<3) return progress;
+
+  // Use the fullest observed reading as the reference. The same line must
+  // occur in order in another frame, including its numbers and punctuation.
+  // This lets separate frames recover different missing lines on a curved page.
+  // OCR may split one physical line in two as the camera shifts. Restore
+  // the boundary only when another pass actually read both pieces together.
+  const seen=new Set(frames.flat().map(printKey));
+  const reads=frames.map(frame=>{
+    const rows=[];
+    for(let i=0;i<frame.length;i++){
+      const pair=frame[i]+' '+frame[i+1];
+      if(i+1<frame.length && seen.has(printKey(pair))) {
+        rows.push(pair);
+        i++;
+      } else rows.push(frame[i]);
+    }
+    return rows;
+  });
+  const reference=reads.reduce((best,frame)=>{
+    if(frame.length!==best.length) return frame.length>best.length?frame:best;
+    return count(frame)>=count(best)?frame:best;
+  });
+  const keys=reference.map(printKey);
+  const votes=keys.map((key,i)=>new Map([[key,{text:reference[i],count:1}]]));
+  const orderedPairs=new Set();
+  let supporting=0;
+  const referenceIndex=reads.lastIndexOf(reference);
+  for(const [position,frame] of reads.entries()){
+    if(position===referenceIndex) continue;
+    // A clipped line can establish a position, but its words still require
+    // an exact second reading. Each occurrence casts one vote per frame.
+    const incoming=frame.map(printKey);
+    const matches=alignLines(incoming,keys,lineMatch);
+    if(matches.size) supporting++;
+    for(const [index,source] of matches){
+      if(matches.has(index-1)) orderedPairs.add(index);
+      const key=incoming[source];
+      const vote=votes[index].get(key)??{text:frame[source],count:0};
+      vote.count++;
+      votes[index].set(key,vote);
+    }
   }
-  return {lines,pending};
+
+  const ordered=[];
+  let total=0,matched=0;
+  for(const choices of votes){
+    // A pair of clipped readings must not outvote a longer, unresolved one.
+    const readings=[...choices.values()].sort((a,b)=>wordCount(b.text)-wordCount(a.text) || b.count-a.count);
+    const best=readings[0];
+    const length=wordCount(best.text);
+    total+=length;
+    if(best.count<2) continue;
+    matched+=length;
+    ordered.push(best.text);
+  }
+  const current=reads.at(-1);
+  const present=current.filter(text=>ordered.includes(text)).length;
+  const ready=supporting>=2 && ordered.length===reference.length &&
+    orderedPairs.size===reference.length-1 && present>=Math.ceil(current.length/2);
+  const percent=ready?100:Math.min(99,Math.floor(100*(2+matched/total)/3));
+  return {checks,words:total,matched,percent,lines:ready?ordered:[]};
 }
 
 // The camera can clip either end of a line. Compare the words inside the
@@ -63,21 +128,7 @@ export function mergeLiveLog(history,batch) {
   const recent=history.slice(start).map(liveKey),incoming=batch.map(liveKey);
   // Match occurrences one-to-one. Prefer exact lines over clipped variants
   // and keep the order already established by earlier frames.
-  const scores=Array.from({length:recent.length+1},()=>new Uint32Array(incoming.length+1));
-  for(let i=recent.length-1;i>=0;i--)for(let j=incoming.length-1;j>=0;j--){
-    const match=lineMatch(recent[i],incoming[j]);
-    scores[i][j]=Math.max(scores[i+1][j],scores[i][j+1],match+scores[i+1][j+1]);
-  }
-  const anchors=new Map();
-  let i=0,j=0;
-  while(i<recent.length&&j<incoming.length){
-    if(scores[i+1][j]===scores[i][j]){i++;continue;}
-    const match=lineMatch(recent[i],incoming[j]);
-    if(match && scores[i][j]===match+scores[i+1][j+1]){
-      anchors.set(j,start+i);
-      i++;j++;
-    } else j++;
-  }
+  const anchors=alignLines(recent,incoming,lineMatch,start);
   const merged=[...history];
   const insertions=[];
   for(let index=0;index<batch.length;index++){
@@ -95,4 +146,23 @@ export function mergeLiveLog(history,batch) {
   }
   insertions.forEach(({at,text},offset)=>merged.splice(at+offset,0,text));
   return merged;
+}
+
+function alignLines(recent,incoming,compare,start=0) {
+  const scores=Array.from({length:recent.length+1},()=>new Uint32Array(incoming.length+1));
+  for(let i=recent.length-1;i>=0;i--)for(let j=incoming.length-1;j>=0;j--){
+    const match=compare(recent[i],incoming[j]);
+    scores[i][j]=Math.max(scores[i+1][j],scores[i][j+1],match+scores[i+1][j+1]);
+  }
+  const anchors=new Map();
+  let i=0,j=0;
+  while(i<recent.length&&j<incoming.length){
+    if(scores[i+1][j]===scores[i][j]){i++;continue;}
+    const match=compare(recent[i],incoming[j]);
+    if(match && scores[i][j]===match+scores[i+1][j+1]){
+      anchors.set(j,start+i);
+      i++;j++;
+    } else j++;
+  }
+  return anchors;
 }

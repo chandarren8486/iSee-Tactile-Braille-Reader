@@ -357,6 +357,21 @@ body:has(#live-dialog[open]){overflow:hidden}
 #live-toggle{background:var(--green);color:white;border-color:var(--green)}
 #live-toggle:hover{background:#365d4e}
 #live-read{margin-left:auto}
+.scan-progress{margin:0 0 10px;line-height:1.4;color:var(--green)}
+.scan-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
+#live-percent{font:600 14px var(--mono)}
+#live-bar{display:block;width:100%;height:9px;margin:6px 0;border:none;border-radius:8px;overflow:hidden;appearance:none;background:#dedfd6;color:#b84a18;accent-color:currentColor}
+#live-bar::-webkit-progress-bar{background:transparent}
+#live-bar::-webkit-progress-value{background:currentColor}
+#live-bar::-moz-progress-bar{background:currentColor}
+#live-detail{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+#live-preview{padding:10px 16px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+#live-preview strong{font-size:12px}
+#live-preview p{white-space:pre-line}
+#live-progress[data-ready=true] #live-bar{color:var(--green)}
+#live-progress[data-ready=true] #live-detail{color:var(--green);font-weight:700}
+#live-progress[data-ready=true]~.live-controls #live-read{background:var(--green);border-color:var(--green);color:white}
+@media(min-width:761px){.live-paper{height:calc(var(--panel-height) - 78px)}}
 #live-status{flex:1 1 135px;font-size:13px;font-weight:700;line-height:1.45;color:var(--green)}
 #live-status[data-error=true]{color:#943e1a}
 #live-timing{font-size:12px;line-height:1.5;color:var(--muted);min-height:18px;margin-top:6px}
@@ -367,8 +382,8 @@ body:has(#live-dialog[open]){overflow:hidden}
   .live-head h2{font-size:20px}
   .live-columns{grid-template-columns:1fr;gap:0}
   .live-label{margin:10px 0 6px}
-  .live-frame{height:clamp(150px,30dvh,330px)}
-  .live-paper{height:clamp(138px,24dvh,265px)}
+  .live-frame{height:clamp(140px,28dvh,330px)}
+  .live-paper{height:clamp(120px,20dvh,245px)}
   .live-controls{margin-top:8px;gap:6px}
   #live-dialog .control{min-height:44px;font-size:12px;padding-inline:9px}
   #live-lines{font-size:16px;padding-left:38px}

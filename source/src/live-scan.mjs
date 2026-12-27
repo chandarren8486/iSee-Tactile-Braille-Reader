@@ -1,5 +1,5 @@
 import { createPhotoReader } from './photo-engine.mjs';
-import { liveKey, liveCandidates, confirmLive, mergeLiveLog } from './live-policy.mjs';
+import { liveCandidates, verifyLive, mergeLiveLog } from './live-policy.mjs';
 
 function difference(a,b) {
   if(!a || !b) return Infinity;
@@ -26,7 +26,8 @@ function changed(session,video,area) {
   const delta = difference(pixels,session.previous);
   const elapsed = performance.now()-session.lastRead;
   if (!session.needCheck && elapsed < session.retryAfter && delta < 1.2) return false;
-  if (delta > 12) session.attempt=0;
+  session.moved = !!session.previous && delta>12;
+  session.newScene = !!session.previous && delta>35;
   session.previous = pixels;
   return true;
 }
@@ -39,6 +40,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
   const capture=el('capture');
   const buttons = document.querySelectorAll('[data-open-live]');
   const focus = el('focus'), guide = el('guide');
+  const progress=el('progress'), bar=el('bar'), preview=el('preview');
   const lines = [];
   let active, revision = 0;
 
@@ -64,10 +66,8 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     revision++;
     fitGuide();
     if (active) {
-      active.previous = null;
-      active.history=[];
-      active.needCheck=true;
-      active.attempt=0;
+      resetView(active);
+      controls(el('state').textContent);
       report(focus.checked ? 'Place the text inside the orange box and hold still.' : 'Scanning the full frame.');
     }
   });
@@ -76,15 +76,41 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     status.dataset.error = String(error);
     if (status.textContent !== message) status.textContent = message;
   }
+  function showProgress(percent=0,title='Current view',detail='Hold steady for three checks.') {
+    const ready=percent===100;
+    progress.dataset.ready=String(ready);
+    bar.value=percent;
+    el('percent').textContent=percent+'%';
+    el('stage').textContent=title;
+    el('detail').textContent=detail;
+    bar.setAttribute('aria-valuetext',percent+'%. '+title+'. '+detail);
+    preview.hidden=ready || !percent;
+    if (preview.hidden) preview.querySelector('p').textContent='';
+  }
+
+  function resetView(session) {
+    session.previous=null;
+    session.history=[];
+    session.needCheck=true;
+    session.attempt='fast';
+    session.misses=0;
+    session.recovery=null;
+    session.verified=false;
+    showProgress();
+  }
+
   function controls(state) {
     el('state').textContent = state;
     el('state').dataset.active = String(!!video.srcObject);
     el('placeholder').hidden = !!video.srcObject;
     toggle.querySelector('span').textContent = active ? 'Stop camera' : 'Start camera';
     capture.disabled=!video.srcObject || video.readyState<2;
-    clear.disabled = copy.disabled = read.disabled = !lines.length;
-    el('empty').hidden = !!lines.length;
-    el('count').textContent = lines.length + (lines.length===1 ? ' line' : ' lines');
+    clear.disabled = !lines.length && preview.hidden;
+    copy.disabled = read.disabled = !lines.length;
+    if(active && !active.verified) read.disabled=true;
+    el('empty').hidden = !!lines.length || !preview.hidden;
+    const saved=lines.reduce((n,line)=>n+line.split(/\s+/).length,0);
+    el('count').textContent=saved+(saved===1?' word saved':' words saved');
   }
   function append(batch) {
     const follow = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 35;
@@ -111,12 +137,71 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     video.srcObject?.getTracks().forEach(track => track.stop());
     video.srcObject = null;
     fitGuide();
+    showProgress(0,'Camera off',lines.length?'Saved text is available in Braille.':'Start the camera to check text.');
+    el('timing').textContent='';
     controls('Off');
     report(message,error);
   }
   function close() {
     stop();
     if (dialog.open) dialog.close();
+  }
+
+  function checkView(session,result,now) {
+    const frame=liveCandidates(result).map(item=>item.text);
+    session.lastRead=now;
+    if (!frame.length) {
+      session.history=[];
+      session.verified=false;
+      session.recovery=null;
+      session.misses++;
+      session.attempt=['fast','fine','enhance','rotate'][session.misses%4];
+      session.needCheck=session.misses<3;
+      session.retryAfter=1200;
+      showProgress(0,'Looking for text','Move closer or try Focus on centre.');
+      report('No clear text yet. Keep the print in view.');
+      return;
+    }
+    // After a successful read, monitoring the same print should not make
+    // the ready signal flicker or add another copy to the Braille log.
+    const previous=session.history.at(-1);
+    if(session.verified && session.history.some(prior=>prior.length===frame.length && prior.every((text,i)=>text===frame[i]))){
+      session.needCheck=false;
+      session.retryAfter=3500;
+      return;
+    }
+    const currentText=new Set(frame);
+    const sameText=previous && previous.some(line=>currentText.has(line));
+    if(session.verified || (previous && !sameText && (session.moved || previous.length>1))){
+      session.history=[];
+      session.recovery=null;
+    }
+    if(session.attempt==='rotate' || session.attempt==='enhance') session.recovery=session.attempt;
+    // Retain two repair captures so a missed line can be confirmed even
+    // when a different line is blurry on the next pass.
+    session.history=[...session.history.slice(-4),frame];
+    const check=verifyLive(session.history);
+    session.verified=check.lines.length>0;
+    session.misses=0;
+    session.attempt=session.recovery ?? (check.checks===2?'order':'fine');
+    session.needCheck=check.checks<3;
+    session.retryAfter=session.verified?3500:550;
+    const count=check.words+(check.words===1?' word':' words');
+    if(session.verified){
+      append(check.lines);
+      showProgress(100,'Ready for Braille',count+' checked in this view · 3 of 3 checks');
+      report('Ready for Braille. Read now or move down with one line overlapping.');
+      return;
+    }
+    preview.querySelector('p').textContent=frame.join('\n');
+    if(check.checks<3){
+      showProgress(check.percent,'Current view · '+check.checks+' of 3 checks',count+' detected. Hold steady.');
+      report(check.checks===1?'Checking the words. Hold steady.':'Checking the reading order. Hold steady.');
+    } else {
+      const message=check.matched===check.words?'Checking line order.':check.matched+' of '+count+' matched.';
+      showProgress(check.percent,'Rechecking this view',message+' Hold steady.');
+      report('The readings differ. Hold steady or use Capture page.');
+    }
   }
 
   async function scan(session) {
@@ -135,6 +220,13 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
         const ctx=canvas.getContext('2d',{willReadFrequently:true});
         ctx.drawImage(video,...area,0,0,w,h);
         const started=performance.now();
+        if(session.newScene && session.history.length){
+          const pixels=session.previous;
+          resetView(session);
+          session.previous=pixels;
+          controls('Scanning');
+          report('New view. Hold steady for three checks.');
+        }
         const result = await session.reader.read(canvas,session.attempt);
         if (active !== session) return;
         session.ready=true;
@@ -142,39 +234,11 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
         const now=performance.now();
         const latestArea=scanArea();
         if (current===revision && area.every((n,i)=>n===latestArea[i])) {
-          // A sharp snapshot stays readable even if the camera pans while the
-          // worker runs. Verify uncertain lines using text from fresh captures.
-          const candidates=liveCandidates(result);
-          const recent=session.history.filter(frame=>now-frame.time<Math.max(6000,(now-started)*3));
-          const {lines:accepted,pending}=confirmLive(candidates,recent.map(frame=>frame.lines));
-          session.history=[...recent.slice(-2),{time:now,lines:candidates.map(line=>line.text)}];
-          session.lastRead=now;
-          session.attempt=accepted.length || pending.length ? 0 : session.attempt+1;
-          // Give uncertain lines a quick second look. Bound retries on noise.
-          session.needCheck=(pending.length>0 && !session.checking) || (!candidates.length && session.attempt<3);
-          session.checking=pending.length>0 && session.needCheck;
-          session.retryAfter=pending.length?500:accepted.length?3500:1200;
-          if (accepted.length) {
-            // Use the positions of pending lines as temporary anchors, even
-            // when the second pass sees only the newly confirmed middle row.
-            const known=new Set([...lines,...accepted].map(liveKey));
-            const frame=candidates.map(line=>line.text);
-            const ordered=recent.reduceRight((batch,prior)=>mergeLiveLog(prior.lines,batch),frame);
-            append(ordered.filter(text=>known.has(liveKey(text))));
-          }
-          if (pending.length) {
-            report('Checking unclear lines. Keep the text in view.');
-          } else if (accepted.length) {
-            report('Text read. Move down the page, keeping one line in view.');
-          } else {
-            report('No clear text yet. Move closer or use Focus on centre. Try Capture page for small print.');
-          }
+          checkView(session,result,now);
           el('timing').textContent='Last scan '+((now-started)/1000).toFixed(1)+' s';
           controls('Scanning');
         } else {
-          session.previous=null;
-          session.history=[];
-          session.needCheck=true;
+          resetView(session);
         }
       }
       // Sample the latest view as soon as OCR is free. Skip idle frames without
@@ -191,9 +255,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
       report('Restarting the text reader. Your scanned text is saved.');
       session.ready=false;
       session.reader=makeReader(session);
-      session.previous=null;
-      session.history=[];
-      session.needCheck=true;
+      resetView(session);
       session.timer=setTimeout(()=>scan(session),250);
     }
   }
@@ -212,12 +274,13 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
       stop('Camera unavailable. Open the HTTPS site in a browser or use Scan a photo.',true);
       return;
     }
-    const session = {controller:new AbortController(), canvas:document.createElement('canvas'),history:[],needCheck:true,attempt:0,failures:0};
+    const session = {controller:new AbortController(), canvas:document.createElement('canvas'),failures:0};
     session.thumbnail = document.createElement('canvas');
     session.thumbnail.width = 128;
     session.thumbnail.height = 96;
     revision++;
     active = session;
+    resetView(session);
     controls('Starting');
     report('Allow camera access to begin.');
     try {
@@ -277,11 +340,9 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
   clear.addEventListener('click',()=>{
     revision++;
     if (active) {
-      active.previous = null;
-      active.history=[];
-      active.needCheck=true;
-      active.attempt=0;
+      resetView(active);
     }
+    if(!active) showProgress(0,'Camera off','Start the camera to check text.');
     lines.length = 0;
     log.replaceChildren();
     controls(el('state').textContent);

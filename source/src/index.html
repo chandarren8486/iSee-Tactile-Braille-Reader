@@ -23,7 +23,7 @@
 <main class="frame">
   <section class="intro" aria-labelledby="title">
     <div>
-      <div class="release-note"><span>v1.13</span> Reading order for articles and columns</div>
+      <div class="release-note"><span>v1.14</span> Live scan checks each view three times</div>
       <div class="product-name">Tactile Reader</div>
       <h1 id="title">From print to Braille</h1>
       <p>Scan English text on paper or a screen, then read it in Braille or listen aloud.</p>
@@ -269,21 +269,30 @@
       <p id="live-timing" aria-live="off"></p>
     </section>
     <section aria-labelledby="log-title">
-      <div class="live-label"><h3 id="log-title">Scanned text</h3><span id="live-count">0 lines</span></div>
+      <div class="live-label"><h3 id="log-title">Scanned text</h3><span id="live-count">0 words saved</span></div>
+      <div class="scan-progress" id="live-progress">
+        <div class="scan-summary">
+          <strong id="live-stage">Current view</strong>
+          <span id="live-percent" aria-hidden="true">0%</span>
+        </div>
+        <progress id="live-bar" value="0" max="100" aria-label="Current view verification" aria-describedby="live-detail"></progress>
+        <p id="live-detail">Hold steady for three checks.</p>
+      </div>
       <div class="live-paper">
         <p id="live-empty">Point at clear English print and hold steady. For small text, move closer or turn on Focus on centre. Use Capture page for a detailed still scan.</p>
         <div role="log" aria-labelledby="log-title" aria-relevant="additions" tabindex="0" id="live-scroll">
           <ol id="live-lines"></ol>
+          <div id="live-preview" aria-live="off" hidden><strong>Checking this view</strong><p></p></div>
         </div>
       </div>
       <div class="live-controls">
         <button class="control" type="button" id="live-clear" disabled>Clear</button>
         <button class="control" type="button" id="live-copy" disabled>{{copy}} Copy</button>
-        <button class="control photo-primary" type="button" id="live-read" disabled>Read in Braille</button>
+        <button class="control photo-primary" type="button" id="live-read" aria-describedby="live-detail live-count" disabled>Read in Braille</button>
       </div>
     </section>
   </div>
-  <p class="live-privacy">Video stays on this device. Closing stops the camera. Your log stays until you clear it or reload.</p>
+  <p class="live-privacy">Progress covers the current view. Three checks can still miss words. Keep one line in view as you move down the page. Video stays on this device. Closing stops the camera. Your log stays until you clear it or reload.</p>
 </dialog>
 <script>/*SCRIPT*/</script>
 </body>

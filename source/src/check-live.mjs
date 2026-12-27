@@ -80,8 +80,19 @@ try {
   await open();
   await page.waitForFunction(()=>document.getElementById('live-status').textContent.includes('No clear text'));
   assert.deepEqual(await getLines(),[]);
+  await page.evaluate(()=>{
+    window.checkpoints=[];
+    const bar=document.getElementById('live-bar');
+    new MutationObserver(()=>window.checkpoints.push([bar.value,document.getElementById('live-read').disabled]))
+      .observe(bar,{attributes:true,attributeFilter:['value']});
+  });
   await page.evaluate(()=>window.printLines(['Garden Cafe','Green tea','Fresh bread']));
   await waitLines(3);
+  assert.equal(await page.locator('#live-bar').evaluate(bar=>bar.value),100);
+  assert.deepEqual(await page.evaluate(()=>window.checkpoints.filter(([n])=>n>0).slice(0,3)),
+    [[33,true],[67,true],[100,false]]);
+  assert.match(await page.locator('#live-status').textContent(),/Ready for Braille/);
+  assert(await page.isEnabled('#live-read'));
   const first=['Garden Cafe','Green tea','Fresh bread'];
   assert.deepEqual(await getLines(),first);
   await page.waitForTimeout(2200);
@@ -136,6 +147,8 @@ try {
   await page.click('#live-toggle');
   await page.waitForFunction(()=>document.getElementById('live-state').textContent==='Scanning');
   await page.click('#live-clear');
+  assert.equal(await page.locator('#live-bar').evaluate(bar=>bar.value),0);
+  assert(await page.isDisabled('#live-read'));
   assert.deepEqual(await getLines(),[]);
   await page.keyboard.press('Escape');
   await stopped();

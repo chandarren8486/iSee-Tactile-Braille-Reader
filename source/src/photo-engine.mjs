@@ -134,14 +134,17 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     if (live) {
       const page=livePage(image);
       if(page) return pass(page,PSM.AUTO,false);
-      const direction=image.sideways ? (attempt%4===3?90:-90) : (attempt%4===3?180:0);
+      const direction=image.sideways ? (attempt==='rotate'?90:-90) : (attempt==='rotate'?180:0);
       // Start with the print bounds. Preserve fine screen lettering and give
       // difficult pages the larger pixel budget on the very next capture.
       const fine=image.inverted || image.smallPrint;
-      if (attempt===0 && !fine) {
+      if (attempt==='fast' && !fine) {
         return pass(screenText(image,direction,1280,1_000_000),PSM.AUTO,false);
       }
-      if (attempt%3===2) {
+      // Use a second scale for the final order check. Sparse segmentation
+      // is reserved for recovery because it can rearrange columns.
+      if (attempt==='order') return pass(screenText(image,direction,1650,1_450_000),PSM.AUTO,false);
+      if (attempt==='enhance') {
         const enhanced=cleanPage(image,direction,true,1700,{maxEdge:1800,maxPixels:1_600_000});
         return pass(enhanced,PSM.SPARSE_TEXT,false);
       }
@@ -218,7 +221,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     return best;
   }
 
-  async function read(source, attempt=0) {
+  async function read(source, attempt='fast') {
     signal.throwIfAborted();
     if (stopped || rejectJob) throw new Error('The reader is busy or closed.');
     let timeout;
