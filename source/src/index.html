@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#234237">
 <meta name="color-scheme" content="light">
+<link rel="icon" href="./isee-icon.svg" type="image/svg+xml">
 <title>iSee - Tactile Reader</title>
 <meta name="description" content="Use iSee to read printed English from a photo, navigate its Braille output, and explore the 3D tactile reader prototype.">
 <style>/*STYLE*/</style>
@@ -15,14 +16,14 @@
 <a class="skip-link" href="#simulator">Skip to simulator</a>
 <header class="masthead">
   <div class="frame topbar">
-    <div class="wordmark"><span class="brand-mark" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b></span><span class="desktop-brand">iSee - Tactile Reader</span><span class="mobile-brand"><strong>iSee</strong><small>Tactile Reader</small></span></div>
+    <div class="wordmark"><img class="brand-logo" src="./isee-logo.svg" alt="iSee" width="112" height="54"><span class="brand-description">Tactile Reader</span></div>
     <a class="control download" id="model-download" href="./tactile-reader.glb" download>{{download}}<span class="desktop-copy">Download 3D model</span><span class="mobile-copy">3D file</span></a>
   </div>
 </header>
 <main class="frame">
   <section class="intro" aria-labelledby="title">
     <div>
-      <div class="release-note"><span>v1.6</span> Mobile video playback fix</div>
+      <div class="release-note"><span>v1.7</span> Inline mobile controls and official iSee logo</div>
       <h1 id="title">From print to Braille</h1>
       <p>Scan English text on paper or a screen, then read it in Braille or listen aloud.</p>
       <div class="feature-tags"><span>Planned phone-free reader</span><span>Planned offline processing on the board</span><span>Clear or tinted camera glasses</span></div>
@@ -177,6 +178,14 @@
       <button type="button" class="control" id="next-cells">Next cells</button>
     </div>
     <p class="braille-hint">{{move-horizontal}} Swipe to explore all 28 cells</p>
+    <div class="mobile-reader" id="mobile-reader" role="group" aria-label="Braille reading controls" hidden>
+      <div class="mobile-reader-status"><span id="mobile-page-count">Section 1 of 6</span><span id="mobile-speech-status" role="status">Ready</span></div>
+      <div class="mobile-reader-buttons" role="group" aria-label="Navigate and listen">
+        <button type="button" id="mobile-previous" class="control">{{arrow-left}} Previous</button>
+        <button type="button" id="mobile-play" class="control" aria-label="Play speech"><span id="mobile-play-icon">{{play}}</span><span id="mobile-pause-icon" hidden>{{pause}}</span><span id="mobile-play-label">Play</span></button>
+        <button type="button" id="mobile-next" class="control">Next {{arrow-right}}</button>
+      </div>
+    </div>
     <div class="readout-top-controls">
       <div class="audio-strip">
         <div class="audio-copy"><strong>Read aloud</strong><span id="speech-status" role="status"></span></div>
@@ -214,14 +223,6 @@
     </div>
   </details>
 </main>
-<div class="mobile-reader" id="mobile-reader" aria-label="Reading controls" hidden>
-  <div class="mobile-reader-status"><span id="mobile-page-count">Section 1 of 6</span><span id="mobile-speech-status" role="status">Ready</span></div>
-  <div class="mobile-reader-buttons" role="group" aria-label="Navigate and listen">
-    <button type="button" id="mobile-previous" class="control">{{arrow-left}} Previous</button>
-    <button type="button" id="mobile-play" class="control" aria-label="Play speech"><span id="mobile-play-icon">{{play}}</span><span id="mobile-pause-icon" hidden>{{pause}}</span><span id="mobile-play-label">Play</span></button>
-    <button type="button" id="mobile-next" class="control">Next {{arrow-right}}</button>
-  </div>
-</div>
 <dialog id="camera-dialog" aria-labelledby="camera-title" aria-describedby="camera-instructions">
   <h2 id="camera-title">Photograph a page</h2>
   <p id="camera-instructions" role="status"></p>

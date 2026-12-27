@@ -1,5 +1,22 @@
 # iSee Tactile Reader
 
+The active repository is [chandarren8486/iSee-Tactile-Braille-Reader](https://github.com/chandarren8486/iSee-Tactile-Braille-Reader).
+The website is [iSee Tactile Reader](https://chandarren8486.github.io/iSee-Tactile-Braille-Reader/).
+
+## v1.7 · Mobile controls, logo and repository migration
+
+The official black-and-orange logo is used on the light website header. The
+green square logo is the browser icon. The code, reading engine, 3D models and
+videos were checked against the legacy repository's v1.6 release. The
+`.nojekyll` publishing marker was restored after the import.
+
+On mobile, Previous, Play/Pause/Resume and Next sit inside the Braille output
+card below the dots. They scroll with the card. The fixed bottom toolbar has
+been removed.
+
+Future changes belong in this repository. Two chats may update it, so fetch
+the latest remote version before making or publishing changes.
+
 Use **Scan a photo** to try real printed text. The website recognises English
 print and displays it in an on-screen row of 28 six-dot Braille cells. The
 original preset scans, Braille lessons, read-aloud controls, and 3D model are
