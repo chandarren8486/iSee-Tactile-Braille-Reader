@@ -28,6 +28,47 @@ function printKey(text) {
   return text.normalize('NFKC').replace(/[’‘]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim();
 }
 
+// Ignore presentation differences for agreement, retaining the actual observed
+// spelling in the output. Decimal points, signs, apostrophes and times survive.
+const wordKey=text=>printKey(text).toLowerCase().replace(/^["“”]+|[.,!?;:"“”]+$/g,'');
+const wordKeys=text=>text.split(/\s+/).map(wordKey);
+const evidenceKey=text=>wordKeys(text).join(' ');
+
+function verificationMatch(a,b) {
+  if(evidenceKey(a)===evidenceKey(b)) return 3;
+  const match=lineMatch(a,b);
+  if(match) return match;
+  const left=wordKeys(a),right=wordKeys(b);
+  if(left.length!==right.length) return 0;
+  const shared=left.filter((word,i)=>word===right[i]).length;
+  return shared>=3 && shared/left.length>=0.7?2:0;
+}
+
+function resolveWords(choices) {
+  const reads=[...choices.values()];
+  const longest=Math.max(...reads.map(read=>read.text.split(/\s+/).length));
+  const complete=reads.filter(read=>read.text.split(/\s+/).length===longest);
+  const tokens=complete.map(read=>({...read,tokens:read.text.split(/\s+/)}));
+  let matched=0;
+  const words=Array.from({length:longest},(_,index)=>{
+    const votes=new Map();
+    for(const read of tokens){
+      const text=read.tokens[index],key=wordKey(text);
+      const vote=votes.get(key)??{text,count:0};
+      vote.count+=read.count;
+      votes.set(key,vote);
+    }
+    const ranked=[...votes.values()].sort((a,b)=>b.count-a.count);
+    const best=ranked[0];
+    if(best.count>=2 && best.count>(ranked[1]?.count??0)){
+      matched++;
+      return best.text;
+    }
+    return null;
+  });
+  return {words:longest,matched,text:matched===longest?words.join(' '):null};
+}
+
 export function verifyLive(frames) {
   const latest=frames.at(-1)??[];
   const wordCount=text=>text.split(/\s+/).length;
@@ -37,8 +78,8 @@ export function verifyLive(frames) {
   const progress={checks,words,matched:0,percent:words?Math.round(100*checks/3):0,lines:[]};
   if(!words || checks<3) return progress;
 
-  // Use the fullest observed reading as the reference. The same line must
-  // occur in order in another frame, including its numbers and punctuation.
+  // Use the fullest observed reading as the reference. Confirm its word
+  // positions and line order using other captures before accepting it.
   // This lets separate frames recover different missing lines on a curved page.
   // OCR may split one physical line in two as the camera shifts. Restore
   // the boundary only when another pass actually read both pieces together.
@@ -65,10 +106,10 @@ export function verifyLive(frames) {
   const referenceIndex=reads.lastIndexOf(reference);
   for(const [position,frame] of reads.entries()){
     if(position===referenceIndex) continue;
-    // A clipped line can establish a position, but its words still require
-    // an exact second reading. Each occurrence casts one vote per frame.
+    // A clipped line can establish a position; complete word positions still
+    // require a second matching observation. Each occurrence votes once.
     const incoming=frame.map(printKey);
-    const matches=alignLines(incoming,keys,lineMatch);
+    const matches=alignLines(incoming,keys,verificationMatch);
     if(matches.size) supporting++;
     for(const [index,source] of matches){
       if(matches.has(index-1)) orderedPairs.add(index);
@@ -82,21 +123,20 @@ export function verifyLive(frames) {
   const ordered=[];
   let total=0,matched=0;
   for(const choices of votes){
-    // A pair of clipped readings must not outvote a longer, unresolved one.
-    const readings=[...choices.values()].sort((a,b)=>wordCount(b.text)-wordCount(a.text) || b.count-a.count);
-    const best=readings[0];
-    const length=wordCount(best.text);
-    total+=length;
-    if(best.count<2) continue;
-    matched+=length;
-    ordered.push(best.text);
+    // Confirm each word at its position across independent captures. Different
+    // errors in a long sentence must not discard all its already checked words.
+    // Never remove a word just because shorter/clipped captures omit it.
+    const resolved=resolveWords(choices);
+    total+=resolved.words;
+    matched+=resolved.matched;
+    if(resolved.text) ordered.push(resolved.text);
   }
   const current=reads.at(-1);
-  const present=current.filter(text=>ordered.includes(text)).length;
+  const present=alignLines(keys,current.map(printKey),verificationMatch).size;
   const ready=supporting>=2 && ordered.length===reference.length &&
     orderedPairs.size===reference.length-1 && present===current.length;
   const percent=ready?100:Math.min(99,Math.floor(100*(2+matched/total)/3));
-  return {checks,words:total,matched,percent,lines:ready?ordered:[]};
+  return {checks,words:total,matched,percent,remaining:total-matched,lines:ready?ordered:[]};
 }
 
 // The camera can clip either end of a line. Compare the words inside the
@@ -126,7 +166,7 @@ function lineMatch(a,b) {
 // Track print, not camera position. Overlapping, ordered text survives a small
 // translation, rotation or crop without accepting fuzzy words as verified.
 function relatedView(a,b) {
-  const matches=alignLines(a.map(printKey),b.map(printKey),lineMatch);
+  const matches=alignLines(a.map(printKey),b.map(printKey),verificationMatch);
   return matches.size>=2 || [...matches.keys()].some(i=>b[i].length>=20) ||
     (matches.size>0 && Math.min(a.length,b.length)<=3);
 }
@@ -151,13 +191,15 @@ export function trackLiveView(track,frame) {
   }
   track.pending=[];
   if(track.accepted.length) {
-    const matches=alignLines(track.accepted.map(printKey),frame.map(printKey),lineMatch);
+    const matches=alignLines(track.accepted.map(evidenceKey),frame.map(evidenceKey),
+      (a,b)=>a===b?3:(' '+a+' ').includes(' '+b+' ')?2:0);
     if(matches.size===frame.length) {
       return {...track.progress,verified:true,retained:true};
     }
     // Once new words appear, a later crop of the old words cannot restore
     // readiness before those new words have passed verification too.
     track.accepted=[];
+    track.history=[];
   }
   track.history=[...track.history.slice(-4),frame];
   const check=verifyLive(track.history);

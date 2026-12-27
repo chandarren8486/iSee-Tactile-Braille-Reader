@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createLiveTrack,trackLiveView} from './live-policy.mjs';
+import {createLiveTrack,trackLiveView,verifyLive} from './live-policy.mjs';
 
 const page=['Library opening hours','The reading room opens at nine.','Please return books by Friday.'];
 const track=createLiveTrack();
@@ -38,3 +38,25 @@ assert.equal(trackLiveView(track,next).paused,true);
 assert.equal(trackLiveView(track,next).percent,67);
 assert.deepEqual(trackLiveView(track,next).lines,next);
 console.log('Tracking: shake, blank frames, partial views, new words, numbers and page turns passed.');
+
+// No whole sentence repeats: each capture misreads a different word. Every
+// correct position still has two agreeing observations by the third capture.
+const sentence='The reading room opens every morning beside the quiet garden';
+const variants=[sentence.replace('room','roorn'),sentence.replace('morning','momlng'),sentence.replace('garden','gardcn')];
+const words=createLiveTrack();
+for(let i=0;i<2;i++)assert.equal(trackLiveView(words,[variants[i]]).verified,false);
+assert.deepEqual(trackLiveView(words,[variants[2]]).lines,[sentence]);
+assert.deepEqual(verifyLive([['Library HOURS.'],['Library hours'],['Library hours.']]).lines,['Library hours.']);
+const unsure=verifyLive([[sentence.replace('room','hall')],[sentence.replace('room','study')],[sentence.replace('room','office')]]);
+assert.deepEqual(unsure.lines,[]);
+assert.equal(unsure.remaining,1);
+assert.equal(unsure.matched,sentence.split(' ').length-1);
+// Numeric values cannot win through typography normalisation or a vote tie.
+const fares=['The morning train fare is $10.50 per adult passenger','The morning train fare is $11.50 per adult passenger'];
+assert.deepEqual(verifyLive([[fares[0]],[fares[1]],[fares[0]],[fares[1]]]).lines,[]);
+const changed=createLiveTrack();
+for(let i=0;i<3;i++)trackLiveView(changed,[sentence]);
+assert.equal(trackLiveView(changed,[sentence.replace('morning','evening')]).verified,false);
+assert.equal(trackLiveView(changed,[sentence.replace('morning','evening')]).verified,false);
+assert.deepEqual(trackLiveView(changed,[sentence.replace('morning','evening')]).lines,[sentence.replace('morning','evening')]);
+console.log('Word checks: independent errors converge; true ambiguity, changed words, prices and ties stay unverified.');

@@ -94,7 +94,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
     session.needCheck=true;
     session.attempt='fast';
     session.misses=0;
-    session.recovery=null;
+    session.rechecks=0;
     session.verified=false;
     showProgress();
   }
@@ -182,9 +182,15 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
       report('Ready for Braille. Read now or move down with one line overlapping.');
       return;
     }
-    if(session.attempt==='rotate' || session.attempt==='enhance') session.recovery=session.attempt;
     session.misses=0;
-    session.attempt=session.recovery ?? (check.checks===2?'order':'fine');
+    // A disagreement needs different evidence, not an endless identical pass.
+    if(check.checks>=3 && !check.verified){
+      session.rechecks=(session.rechecks??0)+1;
+      session.attempt=['order','fine','enhance'][session.rechecks%3];
+    } else {
+      session.rechecks=0;
+      session.attempt=check.checks===2?'order':'fine';
+    }
     session.needCheck=check.checks<3;
     session.retryAfter=session.verified?3500:550;
     const count=check.words+(check.words===1?' word':' words');
@@ -199,9 +205,10 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
       showProgress(check.percent,'Current view · '+check.checks+' of 3 checks',count+' detected. Hold steady.');
       report(check.checks===1?'Checking the words. Hold steady.':'Checking the reading order. Hold steady.');
     } else {
-      const message=check.matched===check.words?'Checking line order.':check.matched+' of '+count+' matched.';
-      showProgress(check.percent,'Rechecking this view',message+' Hold steady.');
-      report('The readings differ. Hold steady or use Capture page.');
+      const message=check.remaining?check.matched+' of '+count+' checked · '+check.remaining+' still unclear.':'Words checked. Confirming line order.';
+      const tip=session.rechecks>=3?' Move closer or use Capture page for a sharper scan.':' Keep the text in view.';
+      showProgress(check.percent,'Checking remaining text',message+tip);
+      report(message+tip);
     }
   }
 
