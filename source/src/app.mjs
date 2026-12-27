@@ -31,7 +31,7 @@ const speech=createReadAloud({onChange:showSpeechControls,onEnd:()=>(photo || sa
 const closeCamera=connectPhotoCamera({
   button:photoButtons[0],input:el('photo-source-camera'),onPhoto:scanPhoto,onOpen:()=>speech.stop(),
 });
-const liveScan=connectLiveScan({onOpen:()=>speech.stop(),onRead:readLiveLog});
+const liveScan=connectLiveScan({onOpen:()=>speech.stop(),onRead:readLiveLog,onPhoto:scanPhoto});
 const lessons=[...'abcdefghijklmnopqrstuvwxyz'].map(letter=>{
   const masks=encode(letter);
   const dots=Array.from({length:6},(_,i)=>i+1).filter(dot=>masks[0] & (1 << (dot-1)));

@@ -23,7 +23,7 @@
 <main class="frame">
   <section class="intro" aria-labelledby="title">
     <div>
-      <div class="release-note"><span>v1.7</span> Inline mobile controls and official iSee logo</div>
+      <div class="release-note"><span>v1.8</span> Faster live reading with clearer scan feedback</div>
       <h1 id="title">From print to Braille</h1>
       <p>Scan English text on paper or a screen, then read it in Braille or listen aloud.</p>
       <div class="feature-tags"><span>Planned phone-free reader</span><span>Planned offline processing on the board</span><span>Clear or tinted camera glasses</span></div>
@@ -251,13 +251,15 @@
       </div>
       <div class="live-controls">
         <button class="control" type="button" id="live-toggle">{{video}} <span>Start camera</span></button>
+        <button class="control" type="button" id="live-capture" disabled>{{camera}} Capture page</button>
         <p id="live-status" role="status"></p>
       </div>
+      <p id="live-timing" aria-live="off"></p>
     </section>
     <section aria-labelledby="log-title">
       <div class="live-label"><h3 id="log-title">Scanned text</h3><span id="live-count">0 lines</span></div>
       <div class="live-paper">
-        <p id="live-empty">Hold still for two scans. On a busy screen, turn on Focus on centre to read only the text inside the orange box.</p>
+        <p id="live-empty">Point at clear English print and hold steady. For small text, move closer or turn on Focus on centre. Use Capture page for a detailed still scan.</p>
         <div role="log" aria-labelledby="log-title" aria-relevant="additions" tabindex="0" id="live-scroll">
           <ol id="live-lines"></ol>
         </div>

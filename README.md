@@ -3,6 +3,28 @@
 The active repository is [chandarren8486/iSee-Tactile-Braille-Reader](https://github.com/chandarren8486/iSee-Tactile-Braille-Reader).
 The website is [iSee Tactile Reader](https://chandarren8486.github.io/iSee-Tactile-Braille-Reader/).
 
+## v1.8 · Live scan rebuilt
+
+Live scanning now uses one bounded OCR pass per fresh frame, instead of the
+photo reader's sequence of retries. The same pretrained English model is
+retained. Loading progress appears before scanning starts. The reader crops
+around detected ink, preserves screen text, corrects tilt, and alternates
+contrast/segmentation recovery on later frames when needed.
+
+Clear, complete lines can appear after the first stable capture. Other lines
+need agreement with recent captures; case, quote style and trailing punctuation
+may vary, but words and numbers must match. A weak word or changing clock no
+longer blocks other lines. Rejected words do not produce incomplete sentences
+in the live log. Motion checks ignore uniform brightness changes. Frames run
+sequentially, unchanged views are skipped, and a stalled OCR worker gets one
+automatic restart while preserving the log.
+
+**Capture page** freezes the current view (or the centre crop when selected),
+stops the camera, and runs the more detailed photo reader. It is useful for
+small print and complex pages. First-visit download time and processing speed
+depend on the device and connection. Real camera accuracy still depends on
+focus, lighting, print size and layout; handwriting is not a supported target.
+
 ## v1.7 · Mobile controls, logo and repository migration
 
 The official black-and-orange logo is used on the light website header. The
@@ -143,15 +165,19 @@ after rebuilding:
 ```sh
 node src/check-photo.mjs ..
 node src/check-live.mjs ..
+node src/check-live-quality.mjs ..
 node src/check-accuracy.mjs ..
 ```
 
-The live test uses a simulated camera with changing printed lines and the
+The live tests use simulated camera pixels with changing printed lines and the
 real English recogniser. It checks overlap, repeated frames, camera shutdown,
-copy, Braille navigation, phone layout and permission errors.
+copy, Braille navigation, phone layout, permission errors, serif print, dark
+screens, illustrations, shadows and tilt. `LIVE_ENGINE=webkit` runs the quality
+test in WebKit. `LIVE_CPU=4` throttles Chromium's main thread (not its OCR worker)
+for responsiveness checks. Timings are diagnostics, not physical-phone claims.
 The photo test scans generated book, two-column and menu images through the real
 OCR engine. It also checks a virtual webcam, camera shutoff and denied camera
-permission. The accuracy check generates 20 JPEGs with known English text.
+permission. The accuracy check generates 33 JPEGs with known English text.
 It tests rotation, small type, shadows, glare, dark backgrounds and other
 conditions. It compares the text with spaces between lines and counts edits,
 including case, numbers and punctuation. These synthetic examples help catch

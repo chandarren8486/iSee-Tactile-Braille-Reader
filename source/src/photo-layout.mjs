@@ -55,7 +55,7 @@ export function recognizedLines(data) {
           y0:Math.min(...words.map(w=>w.bbox.y0)), y1:Math.max(...words.map(w=>w.bbox.y1)),
         };
         const text = words.map(w=>w.text.trim()).join(' ');
-        lines.push({...line(text,box),words});
+        lines.push({...line(text,box),words,omitted:candidates.length-words.length});
       }
     }
   }

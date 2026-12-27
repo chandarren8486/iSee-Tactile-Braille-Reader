@@ -161,24 +161,25 @@ export async function preparePhoto(url) {
 
 // Expand a small text region independently of the empty space around it.
 // This keeps tiny labels legible without allocating a giant full-screen bitmap.
-export function screenText(photo, direction) {
+export function screenText(photo, direction, targetEdge=2600, maxPixels=MAX_PIXELS) {
   const {original, inkBounds:b} = photo;
   const x=Math.max(0,Math.floor(b.left)-18), y=Math.max(0,Math.floor(b.top)-18);
   const w=Math.min(original.width,Math.ceil(b.right)+18)-x;
   const h=Math.min(original.height,Math.ceil(b.bottom)+18)-y;
-  if (w*h >= original.width*original.height*0.65) return cleanPage(photo,direction,false,2600);
+  const limits={maxEdge:maxPixels===MAX_PIXELS?MAX_EDGE:Math.min(MAX_EDGE,targetEdge),maxPixels};
+  if (w*h >= original.width*original.height*0.65) return cleanPage(photo,direction,false,targetEdge,limits);
   const crop=surface(w,h);
   crop.getContext('2d').drawImage(original,x,y,w,h,0,0,w,h);
-  return cleanPage({...photo,original:crop},direction,false,2600);
+  return cleanPage({...photo,original:crop},direction,false,targetEdge,limits);
 }
 
-export function cleanPage(photo, direction=0, enhance=true, targetEdge=1550) {
+export function cleanPage(photo, direction=0, enhance=true, targetEdge=1550, {maxEdge=MAX_EDGE,maxPixels=MAX_PIXELS}={}) {
   const {original,tilt,inverted}=photo;
   const {width,height}=original;
   const angle=(direction-tilt)*radians;
   const cosine=Math.abs(Math.cos(angle)), sine=Math.abs(Math.sin(angle));
   const w=Math.round(width*cosine+height*sine), h=Math.round(height*cosine+width*sine);
-  const zoom=Math.min(MAX_EDGE/Math.max(w,h), Math.sqrt(MAX_PIXELS/(w*h)),
+  const zoom=Math.min(maxEdge/Math.max(w,h), Math.sqrt(maxPixels/(w*h)),
     Math.max(1, Math.min(3, targetEdge/Math.max(width,height))));
   const canvas=surface(w*zoom,h*zoom);
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});

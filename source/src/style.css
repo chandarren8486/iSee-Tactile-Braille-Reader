@@ -354,6 +354,7 @@ body:has(#live-dialog[open]){overflow:hidden}
 #live-read{margin-left:auto}
 #live-status{flex:1 1 135px;font-size:13px;font-weight:700;line-height:1.45;color:var(--green)}
 #live-status[data-error=true]{color:#943e1a}
+#live-timing{font-size:12px;line-height:1.5;color:var(--muted);min-height:18px;margin-top:6px}
 .live-privacy{font-size:12px;line-height:1.55;color:var(--muted);border-top:1px solid var(--border);padding-top:13px;margin-top:19px}
 @media(max-width:760px){
   #live-dialog{width:calc(100% - 12px);max-height:calc(100dvh - 12px);border-radius:14px;padding:14px}

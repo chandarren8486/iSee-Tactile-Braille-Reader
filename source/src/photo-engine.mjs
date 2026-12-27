@@ -88,8 +88,9 @@ function assess(data) {
 }
 
 // A live session can reuse the English model. Read frames one at a time.
-export function createPhotoReader(signal, progress = () => {}) {
+export function createPhotoReader(signal, progress = () => {}, {live=false} = {}) {
   let worker;
+  let loading;
   let rejectJob;
   let stopped = false;
   function close() {
@@ -101,25 +102,43 @@ export function createPhotoReader(signal, progress = () => {}) {
   }
   signal.addEventListener('abort',close,{once:true});
 
-  async function recognize(source) {
-    const image = await preparePhoto(source);
+  async function ready() {
     signal.throwIfAborted();
-    const empty = {lines:[], unclear:0, confidence:0, legible:0, score:-Infinity};
-    if (!image.hasInk || stopped) return empty;
-    if (!worker) {
-      worker = await createWorker('eng', OEM.LSTM_ONLY, {
+    loading ??= createWorker('eng', OEM.LSTM_ONLY, {
         ...recognitionPaths,
         logger: message => {
           if (!stopped) progress(message);
         },
         errorHandler: () => rejectJob?.(new Error('The reader could not recognise text. Check the connection and try again.')),
+      }).then(async created=>{
+        worker=created;
+        if (stopped) await worker.terminate();
+        signal.throwIfAborted();
+        if (stopped) throw new Error('Reader stopped.');
+        return worker;
       });
-      if (stopped) {
-        await worker.terminate();
-        return empty;
-      }
+    return loading;
+  }
+
+  async function recognize(source, attempt) {
+    const image = await preparePhoto(source);
+    signal.throwIfAborted();
+    const empty = {lines:[], unclear:0, confidence:0, legible:0, score:-Infinity};
+    if (!image.hasInk || stopped) return empty;
+    await ready();
+    if (stopped) return empty;
+    // Live video gets one bounded pass per fresh frame. Photo retries can take
+    // several seconds on a phone and must not run before every live result.
+    // Alternate recovery on subsequent frames instead of holding up good text.
+    if (live) {
+      const direction=image.sideways ? (attempt%4===3?90:-90) : (attempt%4===3?180:0);
+      const input=attempt%3===1
+        ? cleanPage(image,direction,true,1700,{maxEdge:1800,maxPixels:1_600_000})
+        : screenText(image,direction,1800,1_600_000);
+      return pass(input,attempt%2?PSM.SPARSE_TEXT:PSM.AUTO,false);
     }
-    const pass = async (input, mode, autoTilt) => {
+
+    async function pass(input, mode, autoTilt) {
       signal.throwIfAborted();
       await worker.setParameters({ tessedit_pageseg_mode:mode });
       signal.throwIfAborted();
@@ -133,7 +152,7 @@ export function createPhotoReader(signal, progress = () => {}) {
       const result = await worker.recognize(bytes, {rotateAuto:autoTilt}, {blocks:true,text:true});
       signal.throwIfAborted();
       return assess(result.data);
-    };
+    }
     const enhanced = image.inverted || image.uneven;
     const resize = Math.max(image.original.width,image.original.height)<1080;
     let direction = image.sideways ? -90 : 0;
@@ -186,16 +205,16 @@ export function createPhotoReader(signal, progress = () => {}) {
     return best;
   }
 
-  async function read(source) {
+  async function read(source, attempt=0) {
     signal.throwIfAborted();
     if (stopped || rejectJob) throw new Error('The reader is busy or closed.');
     let timeout;
     const interrupted = new Promise((_, reject) => {
       rejectJob = reject;
-      timeout = setTimeout(() => reject(new Error('Reading timed out. Move closer and try again.')), 90000);
+      timeout = setTimeout(() => reject(new Error('Reading timed out. Move closer and try again.')), live?18000:90000);
     });
     try {
-      return await Promise.race([recognize(source), interrupted]);
+      return await Promise.race([recognize(source,attempt), interrupted]);
     } catch (error) {
       close();
       throw error;
@@ -204,7 +223,7 @@ export function createPhotoReader(signal, progress = () => {}) {
       clearTimeout(timeout);
     }
   }
-  return {read, close};
+  return {read, close, ready};
 }
 
 export async function readPhoto(url, signal, progress) {

@@ -76,9 +76,9 @@ try {
     }catch(e){console.error(await page.locator('#live-status').textContent(),await getLines());throw e;}
   };
   const stopped=async()=>assert(await page.evaluate(()=>window.testTrack.readyState==='ended' && !document.querySelector('#live-feed').srcObject));
-  await page.evaluate(()=>window.printLines(['Temporary frame']));
+  await page.evaluate(()=>window.printLines([]));
   await open();
-  await page.waitForFunction(()=>document.getElementById('live-status').textContent.includes('checks the text'));
+  await page.waitForFunction(()=>document.getElementById('live-status').textContent.includes('No clear text'));
   assert.deepEqual(await getLines(),[]);
   await page.evaluate(()=>window.printLines(['Garden Cafe','Green tea','Fresh bread']));
   await waitLines(3);
