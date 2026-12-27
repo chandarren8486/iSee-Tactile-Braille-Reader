@@ -7,6 +7,19 @@ import {checkPhotoRows} from './live-policy.mjs';
 
 // Exercise disagreements that are hard to reproduce across system fonts.
 const row=(text,confidence=95)=>({text,words:text.split(' ').map(text=>({text,confidence}))});
+const compare=(original,a,b)=>checkPhotoRows([original],[[a],[b]])[0].text;
+const pat=row('Please pat the dog.',87),bat=row('Please bat the dog.',96);
+assert.equal(compare(bat,pat,pat),bat.text);
+assert.equal(compare(row(bat.text,87),row(pat.text,96),row(pat.text,96)),pat.text);
+assert.equal(compare(row(pat.text,87),bat,bat),bat.text);
+assert.equal(compare(row(pat.text,87),bat,pat),pat.text);
+const extra=row('We went xea to the park.');
+extra.words[2].confidence=40;
+const clean=row('We went to the park.');
+assert.equal(compare(extra,clean,clean),clean.text);
+assert.equal(compare(extra,extra,clean),extra.text);
+const negation=row('We did not go home.',45);
+assert.equal(compare(negation,row('We did go home.'),row('We did go home.')),negation.text);
 const baseRow=row('Please read the printed farm carefully.');
 baseRow.words[4].confidence=48;
 const correction=row('Please read the printed form carefully.');
@@ -64,6 +77,10 @@ const prose=['Visiting the coast',
   'The train arrived at five.',
   'The journey home was quiet.'];
 const fixtures=[
+  ['shadowed illustration',[],{drawing:true,scale:0.54,tilt:2,shadow:0.5,noise:8}],
+  ['small paired letters',['Reading practice','Please put the paper in the box.','The puppy sleeps by the beach.',
+    'Pack both bags before the picnic.','The book is on the bottom shelf.'],
+    {font:'Times New Roman',scale:0.43,shadow:0.46,tilt:1.8,noise:9,blur:1.15}],
   ['slanted first person',prose,{width:1050,height:1520,shadow:0.44,tilt:-1.5,noise:4}],
   ['portrait prose',prose,{width:990,height:1520,shadow:0.42}],
   ['portrait tilt',prose,{width:990,height:1520,tilt:3.2,shadow:0.53}],

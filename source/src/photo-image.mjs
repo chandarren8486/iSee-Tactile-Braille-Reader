@@ -114,7 +114,7 @@ function analyse(canvas) {
 
 // Local contrast rejects a slow change of lighting across a sheet. Integral
 // sums keep the work linear in the number of pixels even on high-res photos.
-function levelLighting(ctx, width, height, invert) {
+function levelLighting(ctx, width, height, invert, fine=false) {
   const frame = ctx.getImageData(0,0,width,height);
   const grey = greyLevels(frame.data, invert);
   const pitch = width + 1;
@@ -134,8 +134,9 @@ function levelLighting(ctx, width, height, invert) {
       const total=sums[bottom*pitch+right]-sums[top*pitch+right]-sums[bottom*pitch+left]+sums[top*pitch+left];
       const mean=total/((bottom-top)*(right-left));
       const difference=Math.max(0,mean-grey[i]-3);
-      // A smooth contrast curve lifts faint ink without forcing every edge to pure black.
-      const value=255*16/(16+difference*1.65);
+      // The fine-print retry keeps stroke widths closer to the input.
+      // The normal curve also boosts faint ink in uneven light.
+      const value=fine ? 255-difference*540/Math.max(80,mean) : 255*16/(16+difference*1.65);
       frame.data[4*i]=frame.data[4*i+1]=frame.data[4*i+2]=value;
     }
   }
@@ -178,7 +179,7 @@ export function screenText(photo, direction, targetEdge=2600, maxPixels=MAX_PIXE
   return cleanPage({...photo,original:crop},direction,false,targetEdge,limits);
 }
 
-export function cleanPage(photo, direction=0, enhance=true, targetEdge=1550, {maxEdge=MAX_EDGE,maxPixels=MAX_PIXELS}={}) {
+export function cleanPage(photo, direction=0, enhance=true, targetEdge=1550, {maxEdge=MAX_EDGE,maxPixels=MAX_PIXELS,fine=false}={}) {
   const {original,tilt,inverted}=photo;
   const {width,height}=original;
   const angle=(direction-tilt)*radians;
@@ -195,7 +196,7 @@ export function cleanPage(photo, direction=0, enhance=true, targetEdge=1550, {ma
   ctx.imageSmoothingQuality='high';
   if (!enhance && inverted) ctx.filter='invert(100%)';
   ctx.drawImage(original,-width*zoom/2,-height*zoom/2,width*zoom,height*zoom);
-  if (enhance) levelLighting(ctx,canvas.width,canvas.height,inverted);
+  if (enhance) levelLighting(ctx,canvas.width,canvas.height,inverted,fine);
   return canvas;
 }
 

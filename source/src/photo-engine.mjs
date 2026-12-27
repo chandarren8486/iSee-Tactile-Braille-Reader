@@ -214,7 +214,17 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
         let input=curved
           ? cleanPage(view,0,false,target,{maxEdge:target,maxPixels:stage==='fine'?2_500_000:1_800_000})
           : cameraInput(stage,direction);
-        if(sizes.has(input.width+'x'+input.height)){
+        // On small shaded pages the plain crop may be blank to the reader.
+        // Use an independently levelled view for the first cross-check.
+        if(!curved && reading.unclear && image.uneven &&
+           Math.max(image.original.width,image.original.height)<1700) {
+          const fine=stage==='fine';
+          const edge=fine?2400:1120;
+          input=cleanPage(image,direction,true,edge,{maxEdge:edge,maxPixels:2_900_000,fine});
+        }
+        // Small inputs can hit the same zoom ceiling in both passes. Use
+        // the next unused size instead of cancelling the deciding vote.
+        for(let n=0;n<2 && sizes.has(input.width+'x'+input.height);n++){
           const edge=Math.round(Math.max(input.width,input.height)*0.88);
           input=cleanPage({...image,original:input,tilt:0,inverted:false},0,false,edge,{maxEdge:edge});
         }
@@ -223,7 +233,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
         sizes.add(key);
         let alternate;
         try {
-          alternate=await pass(input,PSM.AUTO,false);
+          alternate=await pass(input,PSM.AUTO,true);
         } catch(error) {
           signal.throwIfAborted();
           if(!reference.length) throw error;
@@ -232,9 +242,20 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
         }
         const trusted=strongRows(alternate);
         checks.push(trusted);
-        if(!trusted.length || trusted.length>300) return result;
+        if(trusted.length>300) return result;
       }
-      result.lines=checkPhotoRows(reference,checks);
+      // A few confident fragments can survive on a badly blurred page or
+      // illustration. Require support before reading these out of context.
+      if(checks.length===2 && reading.unclear>=3){
+        const seen=new Set(checks.flat().map(row=>row.text));
+        const words=reference.flatMap(row=>row.words);
+        if(reading.legible<=2 && !reference.some(row=>seen.has(row.text))) return {...result,lines:[]};
+        if(reading.unclear>=words.length/2){
+          result.lines=reference.filter(row=>seen.has(row.text) ||
+            row.omitted<row.words.length || row.words.every(w=>w.confidence>=90));
+        }
+      }
+      result.lines=checkPhotoRows(result.lines,checks);
       return result;
     }
     const started=performance.now();

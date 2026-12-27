@@ -95,15 +95,28 @@ export function checkPhotoRows(reference, passes) {
   return reference.map((row,i)=>{
     const [a,b]=votes[i];
     if(!a || !b) return row;
-    // A crop can lose a heading or a short word. Require two complete
-    // readings before extending a row, and never shorten the original.
     const tokens=row.words;
+    // Discard an unsupported extra token only inside a matching sentence.
+    // Two independent scales must retain every surrounding word. Protect
+    // numbers, negations, initials, names and meaningful short words.
+    if(a.text===b.text && tokens.length>=5 && a.words.length===tokens.length-1 &&
+       a.words.every(w=>w.confidence>=80) && b.words.every(w=>w.confidence>=80)){
+      const at=tokens.findIndex((w,j)=>w.text!==a.words[j]?.text);
+      const odd=tokens[at];
+      if(at>0 && at<tokens.length-1 && odd.confidence<55 && /^[a-z]{2,}$/.test(odd.text) &&
+         !/^(no|not|nor|never|none|without|except|only|less|more|before|after|off|on)$/.test(odd.text) &&
+         tokens.slice(at+1).every((w,k)=>w.text===a.words[at+k].text)){
+        return {...row,text:a.text,words:tokens.filter((_,j)=>j!==at)};
+      }
+    }
+    // A crop can lose a heading or a short word. Require two complete
+    // readings before extending a row.
     if(tokens.length>=3 && a.text===b.text && a.words.length>tokens.length &&
         a.words.length<=tokens.length+2 && !/\d/.test(row.text+a.text)){
       if(photoMatch(a.text,row.text)) return {...row,text:a.text,confirmedText:a.text};
     }
     if(a.words.length!==tokens.length || b.words.length!==tokens.length || a.text===row.text || b.text===row.text) return row;
-    if(!tokens.some(w=>w.confidence<85)) return row;
+    if(!tokens.some(w=>w.confidence<90)) return row;
     const choices=new Map();
     for(const item of [row,a,b]){
       const key=printKey(item.text);
@@ -115,18 +128,42 @@ export function checkPhotoRows(reference, passes) {
     if(!decision.text || decision.text===row.text) return row;
     const words=tokens.map((word,j)=>{
       const x=a.words[j],y=b.words[j];
-      if(word.confidence>=85 || x.text!==y.text || x.confidence<80 || y.confidence<80 ||
+      if(x.text!==y.text || x.confidence<80 || y.confidence<80 ||
          /\d/.test(word.text+x.text)) return word;
+      const shapeConflict=stemConflict(word.text,x.text);
+      if(word.confidence>=85 && !(shapeConflict && word.confidence<90 &&
+          Math.min(x.confidence,y.confidence)>=word.confidence+5)) return word;
       return {...word,text:x.text,confidence:Math.min(x.confidence,y.confidence)};
     });
     return {...row,words,text:words.map(w=>w.text.trim()).join(' ')};
   });
 }
 
+// Require one observed letter difference. Do not infer a spelling from a
+// dictionary: both alternatives can be valid words (for example, pat/bat).
+function stemConflict(a,b){
+  if(a.length!==b.length) return false;
+  let count=0;
+  for(let i=0;i<a.length;i++){
+    if(a[i]===b[i]) continue;
+    if(!['pb','bp','pd','dp','db','bd','pq','qp'].includes(a[i]+b[i])) return false;
+    count++;
+  }
+  return count===1;
+}
+
 function photoMatch(incoming,original) {
   const score=verificationMatch(incoming,original);
   if(score) return score;
   const base=original.split(/\s+/), extra=incoming.split(/\s+/);
+  if(base.length===extra.length && base.length>=2){
+    const different=base.filter((word,i)=>word!==extra[i]);
+    const index=base.findIndex((word,i)=>word!==extra[i]);
+    if(different.length===1 && stemConflict(base[index],extra[index])) return 2;
+  }
+  if(base.length===extra.length+1 && base.length>=5){
+    return matchingLines(base,extra).length===extra.length?1:0;
+  }
   if(base.length<3 || extra.length<=base.length || extra.length>base.length+2) return 0;
   let i=0;
   for(const word of extra) if(word===base[i]) i++;
