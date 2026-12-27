@@ -1,3 +1,11 @@
+iSee project assets
+
+Copyright © 2026 iSee team. Images, videos, logos and 3D model files in this
+repository were created by the iSee team using Codex and Canva. This notice
+does not grant a separate licence to reuse those project assets.
+
+---
+
 Three.js
 
 The MIT License
@@ -21,6 +29,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+Tesseract.js English language data
+
+Package: @tesseract.js-data/eng 1.0.0
+License declared by package metadata: MIT License
+Author metadata: Balearica; contributors Balearica and jeromewu
+Repository: https://github.com/naptha/tessdata
+
+The package distributes the English traineddata files used by the browser
+reader. It does not ship a separate license or copyright file. Verify the
+upstream attribution before redistributing this data outside the repository.
 
 Lucide icons
 

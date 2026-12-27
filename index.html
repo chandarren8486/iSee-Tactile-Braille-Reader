@@ -210,6 +210,8 @@ select{appearance:none;border:1px solid #dcded4;border-radius:6px;background:#f8
 .notes[open] summary svg{transform:rotate(45deg)}
 .notes-body{padding:0 0 12px;max-width:850px;line-height:1.65;display:grid;gap:6px}
 .notes-body a{font-weight:700;text-underline-offset:3px}
+.site-footer{border-top:1px solid var(--border);padding:14px 0 22px;color:var(--muted);font-size:12px}
+.site-footer a{font-weight:800;text-underline-offset:3px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:1090px){
   .frame{width:calc(100% - 58px)}
@@ -1209,6 +1211,9 @@ body:has(#live-dialog[open]){overflow:hidden}
     </div>
   </details>
 </main>
+<footer class="site-footer">
+  <div class="frame"><a href="./credits.html" aria-label="Credits and licences">Credits &amp; Licences</a></div>
+</footer>
 <dialog id="camera-dialog" aria-labelledby="camera-title" aria-describedby="camera-instructions">
   <h2 id="camera-title">Photograph a page</h2>
   <p id="camera-instructions" role="status"></p>
