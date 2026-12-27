@@ -23,6 +23,46 @@ function plausibleWord(word, isolated) {
   return confidence >= (letters <= 2 ? 70 : 60);
 }
 
+// Compare independent segmentations of the same pixels. A second pass must
+// locate the same printed word, not just a similar string elsewhere.
+export function corroboratePhoto(primary, alternate) {
+  const rows=data=>(data.blocks??[]).flatMap(block=>block.paragraphs.flatMap(p=>p.lines));
+  const alternatives=rows(alternate).flatMap(row=>row.words).filter(w=>validBox(w.bbox));
+  for(const row of rows(primary)){
+    const tokens=row.words;
+    for(let i=0;i<tokens.length;i++){
+      const word=tokens[i];
+      if(!validBox(word.bbox) || word.confidence>=80) continue;
+      const next=tokens[i+1];
+      // Repair a split only if the other segmentation sees exactly those
+      // letters as one confident word across both fragments.
+      if(validBox(next?.bbox) && /^[a-z]+$/i.test(word.text+next.text)){
+        const joined=alternatives.find(w=>w.confidence>=85 && w.text===word.text+next.text &&
+          samePosition(w.bbox,{...word.bbox,x1:next.bbox.x1,y0:Math.min(word.bbox.y0,next.bbox.y0),
+            y1:Math.max(word.bbox.y1,next.bbox.y1)}));
+        if(joined){
+          tokens.splice(i,2,joined);
+          continue;
+        }
+      }
+      const other=alternatives.find(w=>samePosition(w.bbox,word.bbox));
+      if(!other) continue;
+      if(other.text===word.text) word.agreed=true;
+      if(/^[jJl]$/.test(word.text) && other.text==='I' && other.confidence>=85 &&
+          word.confidence+15<=other.confidence){
+        tokens[i]=other;
+      }
+    }
+  }
+}
+
+function samePosition(b,box){
+  const overlap=Math.min(b.x1,box.x1)-Math.max(b.x0,box.x0);
+  const vertical=Math.min(b.y1,box.y1)-Math.max(b.y0,box.y0);
+  return overlap>0.7*Math.max(b.x1-b.x0,box.x1-box.x0) &&
+    vertical>0.65*Math.max(b.y1-b.y0,box.y1-box.y0);
+}
+
 export function recognizedLines(data, live=false) {
   const lines = [];
   let omitted = 0;
@@ -58,6 +98,21 @@ export function recognizedLines(data, live=false) {
             words=restored;
           }
         }
+        if (!live && words.length>=3 && candidates.length-words.length<=3) {
+          // Keep actual OCR tokens in a strong line, including short words
+          // and contractions. Require nearby print of comparable size.
+          const anchors=new Set(words);
+          words=candidates.filter((word,index)=>{
+            if(anchors.has(word)) return true;
+            if((word.confidence<32 && !word.agreed) || !/^[a-z]+(?:['’][a-z]+)*[.,!?;:]?$/i.test(word.text.trim())) return false;
+            const h=word.bbox.y1-word.bbox.y0;
+            return [candidates[index-1],candidates[index+1]].some(other=>{
+              if(!anchors.has(other)) return false;
+              const b=other.bbox, height=b.y1-b.y0;
+              return h>=height*0.45 && h<=height*2 && Math.max(b.x0-word.bbox.x1,word.bbox.x0-b.x1)<height*1.6;
+            });
+          });
+        }
         omitted += candidates.length - words.length;
         // Recompute the bounds so a removed illustration cannot span two columns.
         const box = {
@@ -65,7 +120,7 @@ export function recognizedLines(data, live=false) {
           y0:Math.min(...words.map(w=>w.bbox.y0)), y1:Math.max(...words.map(w=>w.bbox.y1)),
         };
         const text = words.map(w=>w.text.trim()).join(' ');
-        lines.push({...line(text,box),words,omitted:candidates.length-words.length});
+        lines.push({...line(text,box),words,omitted:candidates.length-words.length,photo:!live});
       }
     }
   }
@@ -100,14 +155,16 @@ function joinRows(items, height) {
 // unusually wide spaces. The layout pass rejoins them unless the gap recurs.
 function splitRuns(item,height) {
   if (!item.words?.length || !item.words.every(word=>validBox(word.bbox))) return [item];
-  const words=[...item.words].sort((a,b)=>a.bbox.x0-b.bbox.x0);
+  // Preserve OCR sequence within a row. Overlapping boxes and large initial
+  // capitals can have the same left edge as the following word.
+  const words=item.photo?item.words:[...item.words].sort((a,b)=>a.bbox.x0-b.bbox.x0);
   const runs=[];
   const gap=Math.max(height,item.height)*1.3;
   let start=0;
   for(let i=1;i<=words.length;i++){
     if(i<words.length && words[i].bbox.x0-words[i-1].bbox.x1<gap) continue;
     const group=words.slice(start,i);
-    const box={...item.box,x0:group[0].bbox.x0,x1:group.at(-1).bbox.x1};
+    const box={...item.box,x0:Math.min(...group.map(w=>w.bbox.x0)),x1:Math.max(...group.map(w=>w.bbox.x1))};
     const text=group.map(word=>word.text.trim()).join(' ');
     runs.push({...line(text,box),clear:item.clear});
     start=i;

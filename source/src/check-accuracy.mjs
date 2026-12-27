@@ -28,6 +28,8 @@ const menu=['Garden Kitchen','Vegetable curry $8.50','Chicken noodles $6.20','Ho
 const paragraph=['Beyond the river','The little boat crossed the river.','A wooden bridge appeared in the mist.','We reached the village just before noon.'];
 const sign=['Library Entrance','Open daily from 9 am to 6 pm'];
 const fixtures=[
+  ['first person',['A day at the museum','I arrived before lunch.','James and I walked inside.','I read the information board.'],{font:'Georgia'}],
+  ['chapter heading',['The changing seasons','A closer look','Trees grow new leaves in spring.','Fresh flowers appear in the garden.'],{font:'Times New Roman',tilt:2}],
   ['diagram',[],{diagram:true}],
   ['diagram with text',['Open the window'],{diagram:true}],
   ['monitor fine',['Transit information','Please check the time','Your train is here'],{screen:true,tiny:true,width:1830,height:940,blur:0.55,noise:4}],

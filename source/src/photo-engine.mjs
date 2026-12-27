@@ -1,6 +1,6 @@
 import { createWorker, OEM, PSM } from 'tesseract.js';
 import { CELLS } from './demo.mjs';
-import { recognizedLines } from './photo-layout.mjs';
+import { recognizedLines, corroboratePhoto } from './photo-layout.mjs';
 import { preparePhoto, cleanPage, screenText, livePage } from './photo-image.mjs';
 
 const hosted = location.protocol !== 'file:';
@@ -167,18 +167,36 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
       if (stopped) return empty;
       const result = await worker.recognize(bytes, {rotateAuto:autoTilt}, {blocks:true,text:true});
       signal.throwIfAborted();
-      return assess(result.data,live);
+      const reading=assess(result.data,live);
+      if(!live) {
+        reading.data=result.data;
+        reading.ambiguous=result.data.blocks?.some(block=>block.paragraphs.some(p=>
+          p.lines.some(row=>row.words.some(word=>word.confidence<80 && /^[jJl]$/.test(word.text)))));
+      }
+      return reading;
     }
+    // A gutter or curved baseline can dominate the global orientation vote.
+    // Check dense horizontal print before committing to a quarter turn.
+    const page = image.original.height>image.original.width && (image.sideways || image.uneven)
+      ? livePage(image) : null;
     const enhanced = image.inverted || image.uneven;
     const resize = Math.max(image.original.width,image.original.height)<1080;
-    let direction = image.sideways ? -90 : 0;
+    let direction = image.sideways && !page ? -90 : 0;
     const adjust = enhanced || resize || image.sideways || image.tilt !== 0;
-    let selected = adjust ? cleanPage(image,direction,enhanced) : image.original;
-    let best = await pass(selected,PSM.AUTO,!image.tilt);
+    let selected = page ?? (adjust ? cleanPage(image,direction,enhanced) : image.original);
+    let best = await pass(selected,PSM.AUTO,!page && !image.tilt);
     const retry = async (input, mode, autoTilt) => {
       progress({status:'checking text'});
       const reading = await pass(input,mode,autoTilt);
+      if(input===selected && best.data && reading.data && !autoTilt && !best.data.rotateRadians){
+        corroboratePhoto(best.data,reading.data);
+        best={...assess(best.data),data:best.data};
+      }
       if (!reading.lines.length) return false;
+      // Sparse mode can turn illustration fragments into many extra labels.
+      // Prefer intact paragraphs when the retry discards more print.
+      if(mode===PSM.SPARSE_TEXT && best.confidence>=90 && reading.unclear>best.unclear &&
+          reading.legible<best.legible*1.1) return false;
       // Keep the page pass on near ties. Splitting a page into scattered
       // words can otherwise erase punctuation on already legible lines.
       const margin = reading.legible > best.legible ? 0 : Math.abs(best.score) * 0.03;
@@ -191,7 +209,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     // The projection tells us which axis the lines follow, but not which
     // end is the top of the page. Check the opposite direction on weak reads.
     if (best.confidence < 60 || best.unclear > best.legible / 3 ||
-        (image.sideways && (best.confidence < 80 || best.unclear))) {
+        (!page && image.sideways && (best.confidence < 80 || best.unclear))) {
       const opposite = image.sideways ? 90 : 180;
       const turned = cleanPage(image,opposite,enhanced);
       if (await retry(turned,PSM.AUTO,false)) {
@@ -199,13 +217,32 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
         direction = opposite;
       }
     }
-    // Uneven lighting can hide an entire column even when the remaining
-    // words look clear. Sparse segmentation checks those gaps independently.
-    if (!best.lines.length || best.confidence < 85 || best.unclear || image.uneven) {
+    if(page && selected===page && best.confidence>=90 && best.legible>=100) {
+      if(best.unclear || best.ambiguous) {
+        progress({status:'checking text'});
+        const alternate=await pass(page,PSM.SPARSE_TEXT,false);
+        corroboratePhoto(best.data,alternate.data);
+        best=assess(best.data);
+      }
+      delete best.data;
+      return best;
+    }
+    if (selected!==image.original && (!best.lines.length || best.confidence<85 ||
+        best.unclear || image.sideways && best.confidence<90)) {
+      // Full-frame recovery keeps margins, headings and original tones even
+      // when the estimated print bounds or rotation were wrong.
+      if(await retry(image.original,PSM.AUTO,false)){
+        selected=image.original;
+        direction=0;
+      }
+    }
+    if (best.ambiguous && selected!==page && !best.data.rotateRadians) {
+      await retry(selected,PSM.SPARSE_TEXT,false);
+    } else if (!best.lines.length || best.confidence < 85 || best.unclear || (image.uneven && !page)) {
       // A high-contrast sign may pick up false letters along a bright edge.
       // Re-check the original tones before trusting a weak enhanced result.
-      if (enhanced && best.lines.length && best.confidence < 80) {
-        const originalTones = direction === 0 ? image.original : cleanPage(image,direction,false);
+      if (enhanced && direction!==0 && best.lines.length && best.confidence < 80) {
+        const originalTones = cleanPage(image,direction,false);
         await retry(originalTones,PSM.AUTO,true);
       } else {
         const second = enhanced ? selected : cleanPage(image,direction,true);
@@ -218,6 +255,12 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
       const screen = screenText(image,direction);
       await retry(screen,PSM.SPARSE_TEXT,false);
     }
+    // When region detection yields no usable layout, give the complete
+    // uncropped image one last read as continuous print, including margins.
+    if (!best.lines.length || (best.confidence<75 && best.unclear>best.legible/3)) {
+      await retry(image.original,PSM.SINGLE_BLOCK,false);
+    }
+    delete best.data;
     return best;
   }
 
