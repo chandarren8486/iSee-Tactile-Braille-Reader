@@ -109,7 +109,12 @@ body[data-power=off] .braille{opacity:.65}
 .capture-actions .control{min-height:48px;font-size:14px}
 .preset-controls{display:contents}
 .photo-session,.photo-results{display:grid;gap:10px;min-width:0}
-.photo-preview{display:block;width:100%;height:clamp(152px,23vh,230px);object-fit:contain;background:#283b32;border-radius:8px}
+#photo-frame{display:grid;place-items:center;container-type:size;height:clamp(152px,23vh,230px);background:#283b32;border-radius:8px;overflow:hidden}
+.photo-preview{display:block;width:100%;height:100%;object-fit:contain;transform:rotate(var(--turn,0deg))}
+#photo-frame.quarter .photo-preview{width:100cqh;height:100cqw;max-width:none}
+#photo-meter{color:var(--green)}
+#photo-percent{font:600 14px var(--mono)}
+#photo-bar[value="100"]{color:var(--green)}
 .photo-feedback{font-size:12px;font-weight:750;line-height:1.55;color:#2b5140;min-height:1.55em}
 .photo-feedback[data-state=error]{color:#8d371b}
 .photo-options{display:flex;justify-content:space-between;gap:6px 11px;align-items:center;flex-wrap:wrap}
@@ -362,10 +367,10 @@ body:has(#live-dialog[open]){overflow:hidden}
 .scan-progress{margin:0 0 10px;line-height:1.4;color:var(--green)}
 .scan-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
 #live-percent{font:600 14px var(--mono)}
-#live-bar{display:block;width:100%;height:9px;margin:6px 0;border:none;border-radius:8px;overflow:hidden;appearance:none;background:#dedfd6;color:#b84a18;accent-color:currentColor}
-#live-bar::-webkit-progress-bar{background:transparent}
-#live-bar::-webkit-progress-value{background:currentColor}
-#live-bar::-moz-progress-bar{background:currentColor}
+#photo-bar,#live-bar{display:block;width:100%;height:9px;margin:6px 0;border:none;border-radius:8px;overflow:hidden;appearance:none;background:#dedfd6;color:#b84a18;accent-color:currentColor}
+#photo-bar::-webkit-progress-bar,#live-bar::-webkit-progress-bar{background:transparent}
+#photo-bar::-webkit-progress-value,#live-bar::-webkit-progress-value{background:currentColor}
+#photo-bar::-moz-progress-bar,#live-bar::-moz-progress-bar{background:currentColor}
 #live-detail{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 #live-preview{padding:10px 16px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
 #live-preview strong{font-size:12px}

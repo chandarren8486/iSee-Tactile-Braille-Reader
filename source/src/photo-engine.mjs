@@ -93,6 +93,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
   let worker;
   let loading;
   let previousMode;
+  let passNumber=0;
   let rejectJob;
   let stopped = false;
   function close() {
@@ -109,7 +110,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     loading ??= createWorker('eng', OEM.LSTM_ONLY, {
         ...recognitionPaths,
         logger: message => {
-          if (!stopped) progress(message);
+          if (!stopped) progress(live ? message : {...message,passNumber});
         },
         errorHandler: () => rejectJob?.(new Error('The reader could not recognise text. Check the connection and try again.')),
       }).then(async created=>{
@@ -155,7 +156,11 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
       return pass(cameraInput(attempt,direction),PSM.AUTO,false);
     }
 
-    async function pass(input, mode, autoTilt) {
+    async function pass(input, mode, autoTilt, stage='Checking text') {
+      if(!live){
+        passNumber++;
+        progress({status:'photo pass',passNumber,stage:passNumber===1?'Reading text':stage});
+      }
       signal.throwIfAborted();
       if (mode!==previousMode) {
         await worker.setParameters({ tessedit_pageseg_mode:mode });
@@ -174,6 +179,14 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
       const reading=assess(result.data,live);
       if(!live) {
         reading.data=result.data;
+        // AUTO can recognise vertical blocks without rotating the image.
+        // Tall word boxes in English prose indicate a sideways preview.
+        const words=reading.lines.flatMap(line=>line.words).filter(word=>word.text.length>=3);
+        const vertical=words.filter(({bbox:b})=>b.y1-b.y0>(b.x1-b.x0)*1.5);
+        if(words.length && vertical.length>words.length/2){
+          reading.vertical=true;
+          reading.score*=0.6;
+        }
         reading.ambiguous=result.data.blocks?.some(block=>block.paragraphs.some(p=>
           p.lines.some(row=>row.words.some(word=>word.confidence<80 && /^[jJl]$/.test(word.text)))));
       }
@@ -183,6 +196,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     // with identical settings would count the same error more than once.
     async function confirmPhoto(reading, direction, curved=false) {
       const {data,...result}=reading;
+      result.direction=direction;
       if(!data) return result;
       const reference=reading.lines;
       if(!reading.unclear && !reading.ambiguous && !image.uneven && !image.smallPrint && reference.length<5 &&
@@ -230,9 +244,9 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     const adjust = enhanced || resize || image.sideways || image.tilt !== 0;
     let selected = adjust ? cleanPage(image,direction,enhanced) : image.original;
     let best = await pass(selected,PSM.AUTO,!image.tilt);
-    const retry = async (input, mode, autoTilt) => {
+    const retry = async (input, mode, autoTilt, stage) => {
       progress({status:'checking text'});
-      const reading = await pass(input,mode,autoTilt);
+      const reading = await pass(input,mode,autoTilt,stage);
       if(input===selected && best.data && reading.data && !autoTilt && !best.data.rotateRadians){
         corroboratePhoto(best.data,reading.data);
         best={...assess(best.data),data:best.data};
@@ -251,15 +265,27 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
       }
       return false;
     };
-    // The projection tells us which axis the lines follow, but not which
-    // end is the top of the page. Check the opposite direction on weak reads.
-    if (best.confidence < 60 || best.unclear > best.legible / 3 ||
-        (image.sideways && (best.confidence < 80 || best.unclear))) {
-      const opposite = image.sideways ? 90 : 180;
-      const turned = cleanPage(image,opposite,enhanced);
-      if (await retry(turned,PSM.AUTO,false)) {
-        selected = turned;
-        direction = opposite;
+    // The projection detects the line axis but cannot distinguish the top
+    // from the bottom. Re-read weak or short results with the opposite edge up.
+    const uncertain=()=>best.vertical || !best.lines.length || best.confidence<85 || best.unclear>best.legible/5 ||
+      (best.legible<12 && best.confidence<92) || (image.sideways && best.unclear);
+    async function tryDirection(angle){
+      const turned=cleanPage(image,angle,enhanced);
+      const mode=best.lines.length ? PSM.AUTO : PSM.SPARSE_TEXT;
+      if(await retry(turned,mode,false,'Checking orientation')){
+        selected=turned;
+        direction=angle;
+      }
+    }
+    if(uncertain()) {
+      // Sparse captions and diagrams may have no automatic page blocks.
+      // Give the upright view a chance before trying a different axis.
+      if(!best.lines.length && !image.sideways) await tryDirection(0);
+      if(uncertain()) await tryDirection(image.sideways?90:180);
+      // If the axis estimate itself failed, compare the other two views.
+      if(best.vertical || !best.lines.length || best.confidence<75){
+        await tryDirection(image.sideways?0:-90);
+        if(uncertain()) await tryDirection(image.sideways?180:90);
       }
     }
     // Curved prose can also look sideways to the orientation detector.
@@ -300,13 +326,13 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
       const screen = screenText(image,direction);
       await retry(screen,PSM.SPARSE_TEXT,false);
     }
-    if (selected!==image.original && (!best.lines.length || best.confidence<80)) {
+    if (direction===0 && selected!==image.original && (!best.lines.length || best.confidence<80)) {
       await retry(image.original,PSM.AUTO,false);
     }
     // When region detection yields no usable layout, give the complete
     // uncropped image one last read as continuous print, including margins.
     if (!best.lines.length || (best.confidence<75 && best.unclear>best.legible/3)) {
-      await retry(image.original,PSM.SINGLE_BLOCK,false);
+      await retry(direction===0 ? image.original : cleanPage(image,direction,false),PSM.SINGLE_BLOCK,false);
     }
     return confirmPhoto(best,direction);
   }

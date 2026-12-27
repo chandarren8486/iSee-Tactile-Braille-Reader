@@ -174,6 +174,7 @@ function setPower(value){
   if(!value && photo?.loading){
     photo.controller.abort();
     photo.loading=false;
+    photoMeter.hidden=true;
     setPhotoProgress('Scan stopped. Turn the reader on and choose the photo again.');
   }
   speech.stop();
@@ -273,7 +274,18 @@ sample.addEventListener('change',()=>{
   showPage();
 });
 
+const photoMeter=el('photo-meter'),photoBar=el('photo-bar'),photoFrame=el('photo-frame');
+function updatePhotoMeter(stage,value){
+  const percent=Math.max(photoMeter.hidden?0:photoBar.value,Math.round(value));
+  photoMeter.hidden=false;
+  photoBar.value=percent;
+  el('photo-stage').textContent=stage;
+  el('photo-percent').textContent=percent+'%';
+  photoBar.setAttribute('aria-valuetext',percent+'% estimated. '+stage);
+}
+
 function setPhotoProgress(message, failed=false) {
+  if(failed) photoMeter.hidden=true;
   if(photoProgress.textContent!==message) photoProgress.textContent=message;
   photoProgress.dataset.state=failed?'error':'normal';
 }
@@ -315,6 +327,9 @@ function applyPhotoLayout() {
 }
 
 function releasePhoto() {
+  photoMeter.hidden=photoFrame.hidden=true;
+  photoFrame.classList.remove('quarter');
+  photoPreview.style.removeProperty('--turn');
   if(!photo) return;
   photo.controller.abort();
   if(photo.url) URL.revokeObjectURL(photo.url);
@@ -366,28 +381,36 @@ async function readLiveLog(lines,stillCurrent) {
 
 async function scanPhoto(file) {
   if(!file || !powered) return;
-  const entry={url:URL.createObjectURL(file),controller:new AbortController(),loading:true,progressStep:-1};
+  const entry={url:URL.createObjectURL(file),controller:new AbortController(),loading:true};
   startReading(entry);
   photoPreview.onerror=()=>{if(photo===entry) photoPreview.hidden=true;};
   photoPreview.onload=()=>{if(photo===entry) photoPreview.hidden=false;};
+  photoFrame.hidden=false;
+  updatePhotoMeter('Opening photo',2);
   setPhotoProgress('Opening photo and loading the reading engine…');
   try {
     if(file.size>30*1024*1024) throw new Error('Choose an image smaller than 30 MB.');
     photoPreview.src=entry.url;
     const signal=entry.controller.signal;
     const [reading,translator]=await Promise.all([
-      readPhoto(entry.url,signal,({status,progress})=>{
+      readPhoto(entry.url,signal,({status,progress,passNumber,stage})=>{
         if(photo!==entry || signal.aborted) return;
-        if(status==='checking text'){
-          entry.progressStep=100;
-          setPhotoProgress('Checking the photo again for missed text…');
-          return;
+        if(status==='loading language traineddata'){
+          updatePhotoMeter('Loading reader',5+10*progress);
+        } else if(status==='photo pass' || status==='recognizing text'){
+          const n=passNumber||1;
+          // Retry count depends on the image. Reserve the final few percent
+          // for translation and only finish when the controls are ready.
+          const limits=[15,62,74,82,87,90,92,94,95,96,97];
+          const start=limits[Math.min(n-1,limits.length-1)];
+          const end=limits[Math.min(n,limits.length-1)];
+          if(stage) entry.stage=stage;
+          updatePhotoMeter(entry.stage||'Reading text',start+(end-start)*(status==='photo pass'?0:progress));
+          setPhotoProgress(n===1?'Recognising printed text…':'Checking the photo again for missed text…');
         }
-        if(status!=='recognizing text') return;
-        const step=Math.min(90,Math.floor(progress*10)*10);
-        if(step<=entry.progressStep) return;
-        entry.progressStep=step;
-        setPhotoProgress(step===0?'Recognising printed text…':'Recognising printed text… '+step+'%');
+      }).then(reading=>{
+        if(photo===entry && !signal.aborted) updatePhotoMeter('Preparing Braille',98);
+        return reading;
       }),
       loadPhotoTranslator().catch(()=>{
         throw new Error('The Braille translator could not load. Reopen the site and try again.');
@@ -395,10 +418,13 @@ async function scanPhoto(file) {
     ]);
     if(photo!==entry || signal.aborted) return;
     if(!reading.lines.length) throw new Error('No printed text could be read reliably. Crop around the words or upload a clearer photo or screenshot.');
+    photoFrame.classList.toggle('quarter',Math.abs(reading.direction)===90);
+    photoPreview.style.setProperty('--turn',reading.direction+'deg');
     entry.detected=reading.lines;
     entry.needsReview=reading.unclear>0 || reading.confidence<80;
     entry.translator=translator;
     applyPhotoLayout();
+    updatePhotoMeter('Scan complete',100);
   } catch(error) {
     if(photo===entry && !entry.controller.signal.aborted){
       entry.controller.abort();

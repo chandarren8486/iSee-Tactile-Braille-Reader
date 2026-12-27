@@ -69,6 +69,13 @@ async function printedImage(page, rows, name, { width = 1200, height = 740, tilt
 }
 
 async function scan(page, fixture, camera = false) {
+  await page.evaluate(()=>{
+    const bar=document.querySelector('#photo-bar');
+    window.photoObserver?.disconnect();
+    window.photoValues=[];
+    window.photoObserver=new MutationObserver(()=>window.photoValues.push(bar.value));
+    window.photoObserver.observe(bar,{attributes:true,attributeFilter:['value']});
+  });
   if(camera) {
     const picker=page.waitForEvent('filechooser');
     await page.locator('#take-photo').click();
@@ -86,6 +93,9 @@ async function scan(page, fixture, camera = false) {
     const status = await page.locator('#photo-progress').textContent();
     throw new Error('Photo scan did not finish: ' + status, { cause: error });
   }
+  const values=await page.evaluate(()=>window.photoValues);
+  assert(values.some(n=>n>0 && n<100) && values.at(-1)===100,JSON.stringify(values));
+  assert(values.every((n,i)=>!i || n>=values[i-1]),'Photo progress went backwards');
   return page.locator('#photo-lines li').allTextContents();
 }
 
@@ -215,8 +225,9 @@ try {
     ['Lunch Menu',118,122,73,'bold'],
     ['Chicken Rice',120,270,49], ['$6.50',755,270,49],
     ['Iced Tea',120,375,49], ['$2.00',755,375,49],
-  ],'printed-menu.jpg');
+  ],'printed-menu.jpg',{tilt:Math.PI});
   assert.deepEqual(await scan(mobile,menu,true),['Lunch Menu','Chicken Rice $6.50','Iced Tea $2.00']);
+  assert.equal(await mobile.locator('#photo-preview').evaluate(img=>img.style.getPropertyValue('--turn')),'180deg');
   await mobile.locator('#go-to-braille').click();
   await mobile.getByRole('button',{name:'Next line',exact:true}).click();
   assert.equal(await mobile.locator('#transcript').textContent(),'Chicken Rice $6.50');
@@ -234,10 +245,12 @@ try {
   await desktop.locator('#photo-source-file').setInputFiles(blank);
   await desktop.waitForFunction(()=>document.querySelector('#photo-progress').dataset.state==='error');
   assert.match(await desktop.locator('#photo-progress').textContent(),/No printed text/);
+  assert(await desktop.isHidden('#photo-meter'));
   assert.equal((await masks(desktop)).every(n=>n===0),true);
   await desktop.locator('#photo-source-file').setInputFiles(book);
   await desktop.getByRole('button',{name:'Clear photo'}).click();
   assert.equal(await desktop.locator('#photo-session').isVisible(),false);
+  assert(await desktop.isHidden('#photo-meter'));
   assert.equal(await desktop.locator('#photo-lines li').count(),0);
   // A simulated video source exercises the capture path without using anyone's camera.
   await desktop.evaluate(() => {

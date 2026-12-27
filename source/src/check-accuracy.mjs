@@ -234,6 +234,12 @@ try{
     await page.waitForFunction(()=>!document.getElementById('photo-results').hidden ||
       document.getElementById('photo-progress').dataset.state==='error', null, {timeout:100000});
     const lines=await page.locator('#photo-lines li').allTextContents();
+    if(expected.length){
+      const turn=await page.locator('#photo-preview').evaluate(img=>img.style.getPropertyValue('--turn'));
+      const degrees=Number.parseFloat(turn);
+      assert.equal(((degrees+(options.rotation||0)+(options.flip?180:0))%360)+360,360,name+' preview orientation');
+      assert.equal(await page.locator('#photo-bar').evaluate(bar=>bar.value),100);
+    }
     const target=expected.join(' '),actual=lines.join(' ');
     const edit=distance(target,actual);
     if(!edit)exact++;

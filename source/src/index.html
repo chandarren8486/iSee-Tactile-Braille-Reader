@@ -23,7 +23,7 @@
 <main class="frame">
   <section class="intro" aria-labelledby="title">
     <div>
-      <div class="release-note"><span>v1.19</span> Photos and uploads now cross-check uncertain text</div>
+      <div class="release-note"><span>v1.20</span> Photo scans show progress and turn print upright</div>
       <div class="product-name">Tactile Reader</div>
       <h1 id="title">From print to Braille</h1>
       <p>Scan English text on paper or a screen, then read it in Braille or listen aloud.</p>
@@ -113,7 +113,13 @@
         <p id="camera-message" class="photo-feedback" role="alert" data-state="error" hidden></p>
       </div>
       <div class="photo-session" id="photo-session" hidden>
-        <img class="photo-preview" id="photo-preview" alt="Photo selected for text recognition" hidden>
+        <div id="photo-frame" hidden>
+          <img class="photo-preview" id="photo-preview" alt="Photo selected for text recognition" hidden>
+        </div>
+        <div id="photo-meter" hidden>
+          <div class="scan-summary"><strong id="photo-stage">Preparing photo</strong><span id="photo-percent" aria-hidden="true"></span></div>
+          <progress id="photo-bar" max="100" value="0" aria-label="Estimated photo scan progress" aria-describedby="photo-progress"></progress>
+        </div>
         <p class="photo-feedback" id="photo-progress" role="status" aria-live="polite"></p>
         <div class="photo-options">
           <button type="button" class="control photo-clear" id="clear-photo">Clear photo</button>
