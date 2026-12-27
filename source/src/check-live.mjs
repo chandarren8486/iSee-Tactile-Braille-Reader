@@ -43,13 +43,17 @@ try {
     window.cameraCanvas=canvas;
     canvas.width=1200;
     canvas.height=800;
-    window.printLines=lines=>{
+    window.printLines=(lines,{x=0,y=0,angle=0}={})=>{
       const c=canvas.getContext('2d');
       c.fillStyle='#fffbef';
       c.fillRect(0,0,1200,800);
+      c.save();
+      c.translate(x,y);
+      c.rotate(angle*Math.PI/180);
       c.font='52px Arial';
       c.fillStyle='#141d17';
       lines.forEach((line,i)=>c.fillText(line,100,160+110*i));
+      c.restore();
     };
     window.printLines(['Garden Cafe','Green tea','Fresh bread']);
     window.cameraSource=()=>{
@@ -97,6 +101,26 @@ try {
   assert.deepEqual(await getLines(),first);
   await page.waitForTimeout(2200);
   assert.deepEqual(await getLines(),first);
+  await page.evaluate(()=>{
+    window.motionProgress=[];
+    const bar=document.getElementById('live-bar');
+    new MutationObserver(()=>window.motionProgress.push(bar.value))
+      .observe(bar,{attributes:true,attributeFilter:['value']});
+    let tick=0;
+    window.shakeTimer=setInterval(()=>window.printLines(['Garden Cafe','Green tea','Fresh bread'],{
+      x:14*Math.sin(++tick),y:10*Math.cos(tick),angle:1.5*Math.sin(tick/2)
+    }),80);
+  });
+  await page.waitForTimeout(4000);
+  await page.evaluate(()=>{clearInterval(window.shakeTimer);window.printLines([]);});
+  await page.waitForFunction(()=>document.getElementById('live-stage').textContent==='Tracking paused');
+  assert.equal(await page.locator('#live-bar').evaluate(bar=>bar.value),100);
+  assert.equal(await page.isEnabled('#live-read'),false);
+  await page.evaluate(()=>window.printLines(['Garden Cafe','Green tea','Fresh bread']));
+  await page.waitForFunction(()=>!document.getElementById('live-read').disabled);
+  assert.deepEqual(await getLines(),first);
+  assert((await page.evaluate(()=>window.motionProgress)).every(value=>value===100));
+  console.log('Small translations, rotation and a temporary blank preserve progress and resume without duplicates.');
   await page.evaluate(()=>window.printLines(['Fresh bread','Hot coffee','Apple juice']));
   await waitLines(5);
   const all=[...first,'Hot coffee','Apple juice'];

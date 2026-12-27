@@ -1,5 +1,5 @@
 import { createPhotoReader } from './photo-engine.mjs';
-import { liveCandidates, verifyLive, mergeLiveLog } from './live-policy.mjs';
+import { liveCandidates, createLiveTrack, trackLiveView, mergeLiveLog } from './live-policy.mjs';
 
 function difference(a,b) {
   if(!a || !b) return Infinity;
@@ -26,8 +26,8 @@ function changed(session,video,area) {
   const delta = difference(pixels,session.previous);
   const elapsed = performance.now()-session.lastRead;
   if (!session.needCheck && elapsed < session.retryAfter && delta < 1.2) return false;
-  session.moved = !!session.previous && delta>12;
-  session.newScene = !!session.previous && delta>35;
+  // Pixel movement requests a fresh read; text continuity decides whether
+  // it belongs to the same view. Shake must never erase verification.
   session.previous = pixels;
   return true;
 }
@@ -90,7 +90,7 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
 
   function resetView(session) {
     session.previous=null;
-    session.history=[];
+    session.track=createLiveTrack();
     session.needCheck=true;
     session.attempt='fast';
     session.misses=0;
@@ -150,38 +150,39 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
   function checkView(session,result,now) {
     const frame=liveCandidates(result).map(item=>item.text);
     session.lastRead=now;
+    const check=trackLiveView(session.track,frame);
     if (!frame.length) {
-      session.history=[];
       session.verified=false;
-      session.recovery=null;
       session.misses++;
       session.attempt=['fast','fine','enhance','rotate'][session.misses%4];
       session.needCheck=session.misses<3;
       session.retryAfter=1200;
-      showProgress(0,'Looking for text','Move closer or try Focus on centre.');
-      report('No clear text yet. Keep the print in view.');
+      if(check.percent){
+        showProgress(check.percent,'Tracking paused','Your checks are kept. Bring the same text back into view.');
+        report('Text briefly unclear. Your scanning progress is saved.');
+      } else {
+        showProgress(0,'Looking for text','Move closer or try Focus on centre.');
+        report('No clear text yet. Keep the print in view.');
+      }
       return;
     }
-    // After a successful read, monitoring the same print should not make
-    // the ready signal flicker or add another copy to the Braille log.
-    const previous=session.history.at(-1);
-    if(session.verified && session.history.some(prior=>prior.length===frame.length && prior.every((text,i)=>text===frame[i]))){
+    if(check.paused){
+      session.verified=false;
+      session.needCheck=true;
+      session.retryAfter=550;
+      showProgress(check.percent,'Finding the page','Your checks are kept while the camera finds matching text.');
+      report('Checking whether this is the same page.');
+      return;
+    }
+    session.verified=check.verified;
+    if(check.retained){
       session.needCheck=false;
       session.retryAfter=3500;
+      showProgress(100,'Ready for Braille','Checked text is retained as you move.');
+      report('Ready for Braille. Read now or move down with one line overlapping.');
       return;
     }
-    const currentText=new Set(frame);
-    const sameText=previous && previous.some(line=>currentText.has(line));
-    if(session.verified || (previous && !sameText && (session.moved || previous.length>1))){
-      session.history=[];
-      session.recovery=null;
-    }
     if(session.attempt==='rotate' || session.attempt==='enhance') session.recovery=session.attempt;
-    // Retain two repair captures so a missed line can be confirmed even
-    // when a different line is blurry on the next pass.
-    session.history=[...session.history.slice(-4),frame];
-    const check=verifyLive(session.history);
-    session.verified=check.lines.length>0;
     session.misses=0;
     session.attempt=session.recovery ?? (check.checks===2?'order':'fine');
     session.needCheck=check.checks<3;
@@ -220,13 +221,6 @@ export function connectLiveScan({onOpen, onRead, onPhoto}) {
         const ctx=canvas.getContext('2d',{willReadFrequently:true});
         ctx.drawImage(video,...area,0,0,w,h);
         const started=performance.now();
-        if(session.newScene && session.history.length){
-          const pixels=session.previous;
-          resetView(session);
-          session.previous=pixels;
-          controls('Scanning');
-          report('New view. Hold steady for three checks.');
-        }
         const result = await session.reader.read(canvas,session.attempt);
         if (active !== session) return;
         session.ready=true;

@@ -94,7 +94,7 @@ export function verifyLive(frames) {
   const current=reads.at(-1);
   const present=current.filter(text=>ordered.includes(text)).length;
   const ready=supporting>=2 && ordered.length===reference.length &&
-    orderedPairs.size===reference.length-1 && present>=Math.ceil(current.length/2);
+    orderedPairs.size===reference.length-1 && present===current.length;
   const percent=ready?100:Math.min(99,Math.floor(100*(2+matched/total)/3));
   return {checks,words:total,matched,percent,lines:ready?ordered:[]};
 }
@@ -121,6 +121,50 @@ function lineMatch(a,b) {
   if(inside.length>=5 && long.includes(' '+inside+' ') &&
      long.includes(words[0].slice(-3)+' '+inside+' '+words.at(-1).slice(0,3))) return 1;
   return 0;
+}
+
+// Track print, not camera position. Overlapping, ordered text survives a small
+// translation, rotation or crop without accepting fuzzy words as verified.
+function relatedView(a,b) {
+  const matches=alignLines(a.map(printKey),b.map(printKey),lineMatch);
+  return matches.size>=2 || [...matches.keys()].some(i=>b[i].length>=20) ||
+    (matches.size>0 && Math.min(a.length,b.length)<=3);
+}
+
+export function createLiveTrack() {
+  return {history:[],accepted:[],pending:[],progress:verifyLive([])};
+}
+
+export function trackLiveView(track,frame) {
+  if(!frame.length) return {paused:true,verified:false,...track.progress};
+  const reference=track.accepted.length?track.accepted:track.history.flat();
+  if(reference.length && !relatedView(reference,frame)) {
+    // One failed OCR capture or a passing glance cannot erase the page. Two
+    // agreeing captures of different text establish a genuinely new view.
+    if(!track.pending.length || !relatedView(track.pending.at(-1),frame)) {
+      track.pending=[frame];
+      return {...track.progress,paused:true,verified:false};
+    }
+    track.history=[track.pending.at(-1)];
+    track.accepted=[];
+    track.progress=verifyLive([]);
+  }
+  track.pending=[];
+  if(track.accepted.length) {
+    const matches=alignLines(track.accepted.map(printKey),frame.map(printKey),lineMatch);
+    if(matches.size===frame.length) {
+      return {...track.progress,verified:true,retained:true};
+    }
+    // Once new words appear, a later crop of the old words cannot restore
+    // readiness before those new words have passed verification too.
+    track.accepted=[];
+  }
+  track.history=[...track.history.slice(-4),frame];
+  const check=verifyLive(track.history);
+  check.percent=check.lines.length?100:Math.max(Math.min(99,track.progress.percent),check.percent);
+  track.progress=check;
+  if(check.lines.length) track.accepted=check.lines;
+  return {...check,verified:check.lines.length>0};
 }
 
 export function mergeLiveLog(history,batch) {
