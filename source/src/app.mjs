@@ -283,7 +283,7 @@ function photoStatus(entry) {
   const result=entry.actualLayout==='columns'?'Columns ordered left to right.'
     :entry.actualLayout==='single'?'Read across rows.':'Showing text in the recognition engine’s order.';
   const fallback=layoutSelect.value==='columns' && entry.actualLayout!=='columns'
-    ? ' Two distinct columns could not be separated.' : '';
+    ? ' No distinct columns were found.' : '';
   const warning=entry.needsReview?' Some words may be missing or unclear. Check the result or take a closer photo.':'';
   setPhotoProgress(count+(count===1?' line':' lines')+' recognised. '+result+fallback+warning);
 }

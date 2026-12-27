@@ -133,7 +133,7 @@ export function createPhotoReader(signal, progress = () => {}, {live=false} = {}
     // Alternate recovery on subsequent frames instead of holding up good text.
     if (live) {
       const page=livePage(image);
-      if(page) return {...await pass(page,PSM.AUTO,false),singleColumn:true};
+      if(page) return pass(page,PSM.AUTO,false);
       const direction=image.sideways ? (attempt%4===3?90:-90) : (attempt%4===3?180:0);
       // Start with the print bounds. Preserve fine screen lettering and give
       // difficult pages the larger pixel budget on the very next capture.

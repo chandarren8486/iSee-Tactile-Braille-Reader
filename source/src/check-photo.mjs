@@ -50,6 +50,14 @@ async function printedImage(page, rows, name, { width = 1200, height = 740, tilt
     context.translate(width / 2, height / 2);
     context.rotate(tilt);
     context.translate(-width / 2, -height / 2);
+    if (name==='mixed-media.jpg') {
+      context.fillStyle='#547766';
+      context.fillRect(640,100,450,190);
+      context.fillStyle='#ffd080';
+      context.beginPath();
+      context.arc(830,170,46,0,2*Math.PI);
+      context.fill();
+    }
     context.fillStyle = '#202925';
     for (const [text, x, y, size, weight = 'normal'] of rows) {
       context.font = weight + ' ' + size + 'px Arial';
@@ -114,6 +122,43 @@ try {
     'The Lantern','Maya found a small lantern beside the window.',
     'She carried it through the garden.','The path was quiet.',
   ]);
+  // Book above and bulletin below cover single and double columns. Feed
+  // the remaining layouts through the same OCR and Braille path as uploads.
+  const column=(x,y,lines)=>lines.map((text,i)=>[text,x,y+i*53,30]);
+  const market=column(50,220,['Market news','Fruit arrives early.','The stalls open today.']);
+  const boats=column(455,220,['Boat trips','The river is calm.','Tickets are on sale.']);
+  const parks=column(850,220,['Park walks','The path is open.','Bring some water.']);
+  const pages=[
+    ['multi-column',[...market,...boats,...parks]],
+    ['headings',[['The Sunday paper',230,78,60,'bold'],['News from around the town',272,155,39],...market,...parks]],
+    ['paragraph',[
+      ['After a long morning, we walked into the village.',70,130,36],
+      ['The square was quiet and the shops were open.',42,185,36],
+      ['We stopped for tea.',42,240,36],
+      ['Then we followed the river back to the old bridge.',70,295,36]]],
+    ['editorial',[
+      ['A day at the riverside market',120,94,58,'bold'],...market,...boats,...parks,
+      ['More stories from around the neighbourhood',80,445,43,'bold'],
+      ...column(65,534,['School news','Classes start today.']),
+      ...column(687,534,['Library hours','Books are due today.'])]],
+    ['mixed-column',[
+      ['This week the town welcomed hundreds of visitors to the market.',45,87,35],
+      ...market,...boats,...parks,
+      ['The next market will take place on Saturday morning.',45,475,36]]],
+    ['changing-width',[
+      ...column(42,107,['Morning news','The store opens soon.','Bread is ready.']),
+      ...column(640,107,['Travel times','Trains leave at noon.','Tickets are available.']),
+      ...[...market,...boats,...parks].map(([text,x,y,size])=>[text,x,y+184,size])]],
+    ['asymmetric',[
+      ...column(45,95,['River report','The water level is lower.','All boats can travel safely.','The harbour opens at noon.']),
+      ...column(610,189,['Local events','Families arrive early.','Music starts at noon.'])]],
+    ['sidebar',[
+      ...column(55,125,['The garden opens to visitors in June.','The main entrance is near the lake.','Visitors can walk around the garden.','All the paths are open again.']),
+      ...column(865,177,['Quick facts','Free entry','Open daily'])]],
+    ['mixed-media',[
+      ...column(55,122,['The evening sky','We watched the setting sun.','The trees grew darker.','We packed our bags.','We headed home at dusk.']),
+      ...column(642,349,['Sunset over the hills','Photo by Alice'])]],
+  ];
   const transcript=desktop.locator('#transcript');
   assert.equal(await transcript.textContent(),'The Lantern');
   assert.deepEqual((await masks(desktop)).slice(0,4),[32,30,19,17]);
@@ -156,6 +201,12 @@ try {
   await desktop.getByRole('button',{name:'Run simulated scan'}).click();
   await desktop.waitForFunction(()=>document.querySelector('#transcript').textContent==='Welcome to the museum.');
 
+  for (const [name,rows] of pages) {
+    const image=await printedImage(desktop,rows,name+'.jpg');
+    const actual=await scan(desktop,image);
+    assert.deepEqual(actual,rows.map(row=>row[0]),name+' reading order: '+JSON.stringify(actual));
+    console.log(name+' passed');
+  }
   const mobile = await browser.newPage({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:1,reducedMotion:'reduce' });
   await mobile.goto(address);
   await mobile.locator('#open-photo').click();

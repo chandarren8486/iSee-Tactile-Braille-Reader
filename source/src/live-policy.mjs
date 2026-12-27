@@ -21,9 +21,7 @@ export function liveCandidates(result) {
   }
   // Lay out the whole frame before confirming individual rows. A paragraph
   // must keep the same reading order as its uncertain words become legible.
-  const layout=result.singleColumn?'single':'auto';
-  const clearKeys=new Set(candidates.filter(line=>line.clear).map(line=>liveKey(line.text)));
-  return orderPhotoLines(candidates,layout).lines.map(({text})=>({text,clear:clearKeys.has(liveKey(text))}));
+  return orderPhotoLines(candidates).lines;
 }
 
 export function confirmLive(candidates,history) {

@@ -89,89 +89,127 @@ function joinRows(items, height) {
       rows.push({ center: item.center, items: [item] });
     }
   }
-  return rows.map(row => ({
-    text: row.items.sort((a, b) => a.box.x0 - b.box.x0).map(item => item.text).join(' '),
-  }));
+  return rows.map(row => {
+    const parts=row.items.sort((a,b)=>a.box.x0-b.box.x0);
+    const text=parts.map(item=>item.text).join(' ');
+    return parts[0].clear===undefined ? {text} : {text,clear:parts.every(item=>item.clear)};
+  });
 }
 
-function aroundGutter(items, split, margin) {
-  const left = [];
-  const right = [];
-  const spanning = [];
-  function place(item) {
-    if (item.box.x1 <= split - margin) left.push(item);
-    else if (item.box.x0 >= split + margin) right.push(item);
-    else return false;
-    return true;
+// OCR sometimes puts two columns in a single line. Separate runs only at
+// unusually wide spaces. The layout pass rejoins them unless the gap recurs.
+function splitRuns(item,height) {
+  if (!item.words?.length || !item.words.every(word=>validBox(word.bbox))) return [item];
+  const words=[...item.words].sort((a,b)=>a.bbox.x0-b.bbox.x0);
+  const runs=[];
+  const gap=Math.max(height,item.height)*1.3;
+  let start=0;
+  for(let i=1;i<=words.length;i++){
+    if(i<words.length && words[i].bbox.x0-words[i-1].bbox.x1<gap) continue;
+    const group=words.slice(start,i);
+    const box={...item.box,x0:group[0].bbox.x0,x1:group.at(-1).bbox.x1};
+    const text=group.map(word=>word.text.trim()).join(' ');
+    runs.push({...line(text,box),clear:item.clear});
+    start=i;
   }
-  for (const item of items) {
-    if (place(item)) continue;
-    const words = item.words ?? [];
-    const leftWords = words.filter(word => word.bbox.x1 <= split - margin);
-    const rightWords = words.filter(word => word.bbox.x0 >= split + margin);
-    if (!leftWords.length || !rightWords.length || leftWords.length + rightWords.length !== words.length) {
-      spanning.push(item);
-      continue;
-    }
-    for (const group of [leftWords, rightWords]) {
-      const box = {
-        x0: Math.min(...group.map(word => word.bbox.x0)),
-        x1: Math.max(...group.map(word => word.bbox.x1)),
-        y0: item.box.y0,
-        y1: item.box.y1,
-      };
-      place(line(group.map(word => word.text.trim()).join(' '), box));
-    }
-  }
-  return { left, right, spanning };
+  return runs;
 }
 
-function findGutter(items, height, forced) {
-  const x0 = Math.min(...items.map(item => item.box.x0));
-  const x1 = Math.max(...items.map(item => item.box.x1));
-  const span = x1 - x0;
-  const minimum = forced ? 1 : 2;
-  const margin = height * (forced ? 0.24 : 0.63);
+// Look at the actual whitespace next to column starts, including narrow
+// sidebars. A heading or a full-width paragraph can cross a column boundary.
+function findGutter(items,height,forced) {
+  const minimum=forced?1:2;
+  const gap=height*(forced?0.55:1.25);
+  const starts=[...new Set(items.map(item=>Math.round(item.box.x0/height*3)*height/3))];
   let best;
-  for (let percent = 25; percent <= 75; percent++) {
-    const split = x0 + span * percent / 100;
-    const partition = aroundGutter(items, split, margin);
-    const { left, right, spanning } = partition;
-    if (left.length < minimum || right.length < minimum) continue;
-    const top = Math.max(Math.min(...left.map(item => item.center)), Math.min(...right.map(item => item.center)));
-    const bottom = Math.min(Math.max(...left.map(item => item.center)), Math.max(...right.map(item => item.center)));
-    if (!forced && bottom - top < height * 0.7) continue;
-    // Prices and other number-only entries usually belong beside their labels.
-    const textOnRight = right.filter(item => /[A-Za-z]{2}/.test(item.text)).length;
-    if (!forced && textOnRight < Math.max(2, right.length * 0.5)) continue;
-    const crossings = spanning.filter(item => item.center > top && item.center < bottom).length;
-    if (!forced && crossings > Math.min(left.length, right.length) * 0.25) continue;
-    const gap = Math.min(...right.map(item => item.box.x0)) - Math.max(...left.map(item => item.box.x1));
-    const score = Math.min(left.length, right.length) * 3 - crossings * 4
-      + Math.min(gap / height, 5) - Math.abs(percent - 50) / 25;
-    if (!best || score > best.score) best = { ...partition, score };
+  for(const x of starts){
+    const split=x-gap/2;
+    const left=[],right=[],spanning=[];
+    for(const item of items){
+      if(item.box.x1<=split-gap*0.35) left.push(item);
+      else if(item.box.x0>=split+gap*0.35) right.push(item);
+      else spanning.push(item);
+    }
+    if(left.length<minimum || right.length<minimum) continue;
+    const top=Math.max(left[0].center,right[0].center);
+    const bottom=Math.min(left.at(-1).center,right.at(-1).center);
+    // A caption below a photo can start alongside the last line of an
+    // article. Its second line still belongs to that caption.
+    if(bottom<top-height*0.45) continue;
+    if(!forced && right.filter(row=>/[a-z]{2}/i.test(row.text)).length<Math.max(2,right.length/2)) continue;
+    const crossings=spanning.filter(row=>row.center>top && row.center<bottom).length;
+    const support=Math.min(left.length,right.length);
+    if(crossings>support*0.5) continue;
+    const space=Math.min(...right.map(row=>row.box.x0))-Math.max(...left.map(row=>row.box.x1));
+    if(!forced && bottom-top<height*0.65 && space<height*3) continue;
+    const score=support*3 + Math.min(5,space/height) - crossings*5 - spanning.length*0.5;
+    if(!best || score>best.score) best={left,right,spanning,score};
   }
   return best;
 }
 
-export function orderPhotoLines(items, layout = 'auto') {
-  if (!items.length || !items[0].box) return { lines: items, layout: 'detected' };
-  const height = median(items.map(item => item.height));
-  const partition = layout === 'single' ? null : findGutter(items, height, layout === 'columns');
-  if (!partition) return { lines: joinRows(items, height), layout: 'single' };
-
-  const { left, right, spanning } = partition;
-  const ordered = [];
-  let floor = -Infinity;
-  for (const heading of [...spanning].sort(topDown)) {
-    ordered.push(...joinRows(left.filter(item => item.center >= floor && item.center < heading.center), height));
-    ordered.push(...joinRows(right.filter(item => item.center >= floor && item.center < heading.center), height));
-    ordered.push({ text: heading.text });
-    floor = heading.center;
+// A switch from two columns to three may have only blank space between
+// sections. Keep a continuous column through ordinary paragraph breaks.
+function sectionBreak(region,height,forced) {
+  let bottom=region[0].box.y1;
+  let gap=height*1.2, boundary=0;
+  for(let i=1;i<region.length;i++){
+    const distance=region[i].box.y0-bottom;
+    if(distance>gap && i>=4 && region.length-i>=4){
+      boundary=i;
+      gap=distance;
+    }
+    bottom=Math.max(bottom,region[i].box.y1);
   }
-  ordered.push(...joinRows(left.filter(item => item.center >= floor), height));
-  ordered.push(...joinRows(right.filter(item => item.center >= floor), height));
-  return { lines: ordered, layout: 'columns' };
+  if(!boundary) return;
+  const upper=region.slice(0,boundary), lower=region.slice(boundary);
+  const above=findGutter(upper,height,forced), below=findGutter(lower,height,forced);
+  if(!above || !below) return;
+  const limits=part=>[
+    Math.max(...part.left.map(row=>row.box.x1)),
+    Math.min(...part.right.map(row=>row.box.x0))
+  ];
+  const [leftA,rightA]=limits(above), [leftB,rightB]=limits(below);
+  if(Math.max(leftA,leftB)>=Math.min(rightA,rightB)) return [upper,lower];
+}
+
+export function orderPhotoLines(items, layout='auto') {
+  if(!items.length || !items[0].box) return {lines:items,layout:'detected'};
+  const height=median(items.map(item=>item.height));
+  if(layout==='single') return {lines:joinRows(items,height),layout:'single'};
+  const runs=items.flatMap(item=>splitRuns(item,height)).sort(topDown);
+  const forced=layout==='columns';
+  let columns=false;
+
+  function readRegion(region,depth=0) {
+    if(!region.length) return [];
+    const size=median(region.map(item=>item.height));
+    if(depth>=12) return joinRows(region,size);
+    const sections=sectionBreak(region,size,forced);
+    if(sections) return sections.flatMap(section=>readRegion(section,depth+1));
+    const partition=findGutter(region,size,forced);
+    if(!partition) return joinRows(region,size);
+    const {left,right,spanning}=partition;
+    // Re-evaluate each section independently. The number and width of
+    // columns can change below a headline, a pull quote or a photograph.
+    if(spanning.length){
+      const rows=[];
+      let section=[];
+      const dividers=new Set(spanning);
+      for(const item of region){
+        if(!dividers.has(item)){section.push(item);continue;}
+        rows.push(...readRegion(section,depth+1));
+        rows.push(item);
+        section=[];
+      }
+      rows.push(...readRegion(section,depth+1));
+      return rows;
+    }
+    columns=true;
+    return [...readRegion(left,depth+1),...readRegion(right,depth+1)];
+  }
+  const lines=readRegion(runs).map(({text,clear})=>clear===undefined?{text}:{text,clear});
+  return {lines,layout:columns?'columns':'single'};
 }
 
 const key = line => line.toLowerCase().replace(/\s+/g,' ').trim();
