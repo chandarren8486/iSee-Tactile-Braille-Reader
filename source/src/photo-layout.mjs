@@ -63,13 +63,29 @@ function samePosition(b,box){
     vertical>0.65*Math.max(b.y1-b.y0,box.y1-box.y0);
 }
 
+// Sans-serif I is sometimes classified as a vertical divider. Require a
+// printed capital aligned with confident prose, not a table edge or label.
+function photoToken(word,index,words) {
+  if(word.text!=='|' || word.confidence<80 || words.length<4) return word;
+  const next=words[index+1], prev=words[index-1];
+  if(!next || next.confidence<85 || !/^[a-z]{2,}/.test(next.text)) return word;
+  if(prev && !/[.!?]$/.test(prev.text) && !/^(and|but|when|if|that)$/i.test(prev.text)) return word;
+  const box=word.bbox, height=box.y1-box.y0;
+  const gap=next.bbox.x0-box.x1, neighbour=next.bbox.y1-next.bbox.y0;
+  if(box.x1-box.x0>=height*0.3 || gap<=0 || gap>=height ||
+     height<neighbour*0.75 || height>neighbour*1.65 ||
+     Math.abs(box.y1-next.bbox.y1)>=height*0.3) return word;
+  return {...word,text:'I'};
+}
+
 export function recognizedLines(data, live=false) {
   const lines = [];
   let omitted = 0;
   for (const block of data.blocks ?? []) {
     for (const paragraph of block.paragraphs) {
       for (const item of paragraph.lines) {
-        const candidates = item.words.filter(word => validBox(word.bbox) && word.text.trim());
+        const detected = item.words.filter(word => validBox(word.bbox) && word.text.trim());
+        const candidates = live ? detected : detected.map(photoToken);
         let words = candidates.filter((word,index) => {
           if (!plausibleWord(word,false)) return false;
           // Don't let a caption lend credibility to a distant icon or border.
@@ -120,7 +136,7 @@ export function recognizedLines(data, live=false) {
           y0:Math.min(...words.map(w=>w.bbox.y0)), y1:Math.max(...words.map(w=>w.bbox.y1)),
         };
         const text = words.map(w=>w.text.trim()).join(' ');
-        lines.push({...line(text,box),words,omitted:candidates.length-words.length,photo:!live});
+        lines.push({...line(text,box),words,omitted:candidates.length-words.length});
       }
     }
   }
@@ -155,9 +171,7 @@ function joinRows(items, height) {
 // unusually wide spaces. The layout pass rejoins them unless the gap recurs.
 function splitRuns(item,height) {
   if (!item.words?.length || !item.words.every(word=>validBox(word.bbox))) return [item];
-  // Preserve OCR sequence within a row. Overlapping boxes and large initial
-  // capitals can have the same left edge as the following word.
-  const words=item.photo?item.words:[...item.words].sort((a,b)=>a.bbox.x0-b.bbox.x0);
+  const words=[...item.words].sort((a,b)=>a.bbox.x0-b.bbox.x0);
   const runs=[];
   const gap=Math.max(height,item.height)*1.3;
   let start=0;

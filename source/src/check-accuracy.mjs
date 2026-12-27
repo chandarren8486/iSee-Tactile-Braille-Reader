@@ -27,7 +27,27 @@ const browser=await chromium.launch({
 const menu=['Garden Kitchen','Vegetable curry $8.50','Chicken noodles $6.20','Hot coffee $2.40'];
 const paragraph=['Beyond the river','The little boat crossed the river.','A wooden bridge appeared in the mist.','We reached the village just before noon.'];
 const sign=['Library Entrance','Open daily from 9 am to 6 pm'];
+// Regular rows under a lighting gradient can resemble a curved spine.
+const prose=['Visiting the coast',
+  'I saw the first boat at dawn.',
+  'We followed the path to the harbour.',
+  'A small boat crossed the river.',
+  'The harbour opens at seven.',
+  'I watched the birds take flight.',
+  'Looking for shells',
+  'The children went down to the beach.',
+  'They reached the island by noon.',
+  'Rain clouds gathered in the sky.',
+  'We returned to the station.',
+  'I picked up my bag and left.',
+  'The train arrived at five.',
+  'The journey home was quiet.'];
 const fixtures=[
+  ['portrait prose',prose,{width:990,height:1520,shadow:0.42}],
+  ['portrait tilt',prose,{width:990,height:1520,tilt:3.2,shadow:0.53}],
+  ['portrait small print',prose,{width:990,height:1520,shadow:0.36,scale:0.68,blur:0.38}],
+  ['portrait serif',prose,{width:990,height:1520,shadow:0.45,font:'Georgia'}],
+  ['turned prose',prose,{width:990,height:1520,rotation:90,shadow:0.5}],
   ['first person',['A day at the museum','I arrived before lunch.','James and I walked inside.','I read the information board.'],{font:'Georgia'}],
   ['chapter heading',['The changing seasons','A closer look','Trees grow new leaves in spring.','Fresh flowers appear in the garden.'],{font:'Times New Roman',tilt:2}],
   ['diagram',[],{diagram:true}],
