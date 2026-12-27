@@ -23,7 +23,7 @@
 <main class="frame">
   <section class="intro" aria-labelledby="title">
     <div>
-      <div class="release-note"><span>v1.10</span> New iSee identity</div>
+      <div class="release-note"><span>v1.11</span> Scanner Demo guide</div>
       <div class="product-name">Tactile Reader</div>
       <h1 id="title">From print to Braille</h1>
       <p>Scan English text on paper or a screen, then read it in Braille or listen aloud.</p>
@@ -89,6 +89,17 @@
       <div class="scan-head">
         <div><h2 id="scan-title">Scan simulator</h2><p id="scan-description">Preset glasses camera input</p></div>
         <div class="scan-icon">{{scan-text}}</div>
+      </div>
+      <div class="scanner-demo" aria-labelledby="scanner-demo-title">
+        <div class="scanner-demo-heading">
+          <span class="scanner-demo-icon">{{clapperboard}}</span>
+          <div><h3 id="scanner-demo-title">Scanner Demo</h3><p>Watch the step-by-step guide · 2 min 39 sec</p></div>
+        </div>
+        <video controls playsinline preload="metadata" poster="./scanner-demo-poster.jpg" aria-label="Scanner Demo video guide">
+          <source src="./scanner-demo.mp4" type="video/mp4">
+          <track kind="captions" src="./scanner-demo.vtt" srclang="en" label="English captions" default>
+          <p>Your browser cannot play this video. <a href="./scanner-demo.mp4">Open the Scanner Demo video</a>.</p>
+        </video>
       </div>
       <div class="photo-tools" id="photo-tools">
         <button type="button" class="control photo-primary" data-open-live aria-haspopup="dialog">{{video}} Live scan</button>
